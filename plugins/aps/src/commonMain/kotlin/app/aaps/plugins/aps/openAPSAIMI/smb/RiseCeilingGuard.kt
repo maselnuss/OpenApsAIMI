@@ -133,6 +133,26 @@ internal object RiseCeilingGuard {
     }
 
     /**
+     * True when the bolus the loop **asked for** reached a configured ceiling, whatever the safety
+     * chain made of it afterwards.
+     *
+     * The chain (safety, refractory, throttle) often cuts an ask of the ceiling to a smaller dose such
+     * as 0.68 U, and [isAtCeiling] on that cut dose never matches. A burst of 1.0 U asks on 14.12.2026
+     * (23:31 to 00:01) went out as 0.65 U six times in a row and the gesture saw `not_at_ceiling` on
+     * every tick. The ask is the same dead-time signal as the ceiling dose: the controller is at its
+     * maximum output and the cut only shrinks what leaves, not what it keeps asking for.
+     *
+     * An ask above the ceiling counts too, because the cap would have brought it down to the ceiling.
+     */
+    fun isRequestAtCeiling(requestedUnits: Double, ceilingU: Double, highGlucoseCeilingU: Double): Boolean {
+        if (!requestedUnits.isFinite() || requestedUnits <= 0.0) return false
+        val onNormal = ceilingU.isFinite() && ceilingU > 0.0 && requestedUnits >= ceilingU - CEILING_TOLERANCE_U
+        val onHigh = highGlucoseCeilingU.isFinite() && highGlucoseCeilingU > 0.0 &&
+            requestedUnits >= highGlucoseCeilingU - CEILING_TOLERANCE_U
+        return onNormal || onHigh
+    }
+
+    /**
      * Weighs one tick. Pure: it reads no clock and keeps no state, so the same inputs always give
      * the same answer and the test can replay a real trace tick by tick.
      */

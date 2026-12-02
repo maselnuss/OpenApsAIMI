@@ -97,7 +97,24 @@ class PhysiologicalPatternDetectorTest {
         assertThat(snap.active.map { it.id }).contains(PhysiologicalPatternId.MEAL_FIRST_WAVE)
     }
 
+    @Test
+    fun night_rise_without_cob_detects_ngr_only_when_night_growth_is_on() {
+        val on = PhysiologicalPatternDetector.detect(
+            baseInput(hourOfDay = 23, deltaMgdlPer5 = 2.0, nightGrowthEnabled = true)
+        )
+        assertThat(on.active.map { it.id }).contains(PhysiologicalPatternId.NGR_NIGHT_GROWTH)
+    }
+
+    @Test
+    fun night_rise_without_cob_does_not_detect_ngr_when_night_growth_is_off() {
+        val off = PhysiologicalPatternDetector.detect(
+            baseInput(hourOfDay = 23, deltaMgdlPer5 = 2.0, nightGrowthEnabled = false)
+        )
+        assertThat(off.active.map { it.id }).doesNotContain(PhysiologicalPatternId.NGR_NIGHT_GROWTH)
+    }
+
     private fun baseInput(
+        nightGrowthEnabled: Boolean = true,
         hourOfDay: Int = 12,
         deltaMgdlPer5: Double = 1.0,
         mealCobG: Double = 0.0,
@@ -111,6 +128,7 @@ class PhysiologicalPatternDetectorTest {
         heartRateBpm: Int = 70,
         restingHeartRateBpm: Int = 60,
     ): PhysiologicalPatternInput = PhysiologicalPatternInput(
+        nightGrowthEnabled = nightGrowthEnabled,
         bgMgdl = 180.0,
         targetBgMgdl = 100.0,
         highBgBandMgdl = 80.0,
