@@ -52,6 +52,61 @@ class RiseCeilingGuardTest {
         assertFalse(RiseCeilingGuard.isAtCeiling(1.25, -1.0, 0.0))
     }
 
+    // ----- isRequestAtCeiling -----
+
+    @Test
+    fun anAskThatReachedEitherCeilingCountsWhateverTheChainMadeOfIt() {
+        assertTrue(RiseCeilingGuard.isRequestAtCeiling(0.80, ceiling, highCeiling))
+        assertTrue(RiseCeilingGuard.isRequestAtCeiling(1.25, ceiling, highCeiling))
+        // above the ceiling: the cap would have brought it down to it
+        assertTrue(RiseCeilingGuard.isRequestAtCeiling(1.60, ceiling, highCeiling))
+    }
+
+    @Test
+    fun anAskUnderBothCeilingsDoesNotCount() {
+        assertFalse(RiseCeilingGuard.isRequestAtCeiling(0.36, ceiling, highCeiling))
+        assertFalse(RiseCeilingGuard.isRequestAtCeiling(0.79, ceiling, highCeiling))
+    }
+
+    @Test
+    fun noAskAndUnusableCeilingsMatchNothing() {
+        assertFalse(RiseCeilingGuard.isRequestAtCeiling(0.0, ceiling, highCeiling))
+        assertFalse(RiseCeilingGuard.isRequestAtCeiling(Double.NaN, ceiling, highCeiling))
+        assertFalse(RiseCeilingGuard.isRequestAtCeiling(1.25, 0.0, Double.NaN))
+    }
+
+    /**
+     * 14.12.2026 23:31 to 00:01, phone log: the loop asked for the 1.0 U ceiling and the chain cut it to
+     * 0.68 U (sent 0.65 U) four ticks in a row at +8 to +12 mg/dL per 5 minutes (the last at +6.8). On the sent dose the
+     * gesture saw no ceiling; on the ask it blocks the third tick.
+     */
+    @Test
+    fun aCutBurstIsSeenOnTheAskNotOnTheSentDose() {
+        val maxSmb = 1.0
+        val sent = doubleArrayOf(0.68, 0.68, 0.68, 0.68)
+        val delta = doubleArrayOf(8.2, 10.2, 11.9, 6.8)
+        var onSent = 0
+        var onAsk = 0
+        var lastSent = 0L
+        var lastAsk = 0L
+        var blockedOnSent = 0
+        var blockedOnAsk = 0
+        for (i in sent.indices) {
+            val now = t0 + i * 5 * minute
+            val atSent = RiseCeilingGuard.isAtCeiling(sent[i], maxSmb, maxSmb)
+            val atAsk = atSent || RiseCeilingGuard.isRequestAtCeiling(1.0, maxSmb, maxSmb)
+            onSent = RiseCeilingGuard.nextRepeatCount(onSent, lastSent, now, atSent)
+            onAsk = RiseCeilingGuard.nextRepeatCount(onAsk, lastAsk, now, atAsk)
+            if (atSent) lastSent = now
+            if (atAsk) lastAsk = now
+            if (RiseCeilingGuard.evaluate(atSent, onSent, delta[i]).block) blockedOnSent++
+            if (RiseCeilingGuard.evaluate(atAsk, onAsk, delta[i]).block) blockedOnAsk++
+        }
+        assertEquals(0, blockedOnSent)
+        // third tick (+11.9) blocks; the fourth (+6.8) is under the rise line
+        assertEquals(1, blockedOnAsk)
+    }
+
     // ----- nextRepeatCount -----
 
     @Test
