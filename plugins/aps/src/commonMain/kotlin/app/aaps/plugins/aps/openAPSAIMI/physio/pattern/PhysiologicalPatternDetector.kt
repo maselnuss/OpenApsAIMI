@@ -162,6 +162,8 @@ object PhysiologicalPatternDetector {
     }
 
     private fun matchNgr(input: PhysiologicalPatternInput): PhysiologicalPatternReading? {
+        // The pattern is the night growth feature's SMB cap: without its switch (or age, or T3C) it must not act.
+        if (!input.nightGrowthEnabled) return null
         if (input.hourOfDay !in 22..23 && input.hourOfDay !in 0..5) return null
         if (input.mealCobG >= 1.0) return null
         if (input.deltaMgdlPer5 < 0.8) return null

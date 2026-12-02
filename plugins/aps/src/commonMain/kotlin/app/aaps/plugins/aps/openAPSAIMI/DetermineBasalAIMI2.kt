@@ -240,6 +240,7 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.decideRbtLiveTick
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPkpdAbsorptionGuardCalls
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPkpdGuardLogChannel
 import app.aaps.plugins.aps.openAPSAIMI.effects.decidePkpdAbsorptionGuardOncePerTick
+import app.aaps.plugins.aps.openAPSAIMI.effects.pkpdGuardRiseRelief
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiRbtMergeCalls
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideRbtMerge
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiT3cBasalFirstCalls
@@ -11579,12 +11580,24 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         reason: StringBuilder?,
         logChannel: PkpdGuardLogChannel,
     ): PkpdAbsorptionGuardApplyResult {
+        // A rise confirmed by the clean glucose history above High BG relieves the guard like the
+        // acceleration-based flag does. Only the guard reads this; the flag itself stays unchanged.
+        // A failed history read keeps the old behaviour (no relief). High BG is read only for a confirmed rise.
+        val riseLevelForGuard = if (isConfirmedHighRise) null else runCatching { currentRiseLevel() }.getOrNull()
+        val riseReliefForGuard = riseLevelForGuard == RiseConfirmation.Level.CONFIRMED && pkpdGuardRiseRelief(
+            bg = bg,
+            highBgPrefMgdl = preferences.get(DoubleKey.OApsAIMIHighBg),
+            riseLevel = riseLevelForGuard,
+        )
+        if (riseReliefForGuard && !work.pkpdAbsorptionGuardAppliedThisTick) {
+            work.consoleLog.add("PKPD_GUARD_RISE_RELIEF: rise confirmed by glucose history above High BG, guard treats it as a confirmed high rise")
+        }
         val decided = decidePkpdAbsorptionGuardOncePerTick(
             smbIn = smbIn,
             pkpdRuntime = pkpdRuntime,
             windowSinceLastDoseMin = windowSinceLastDoseMin,
             anyMealModeForGuard = anyMealModeForGuard,
-            isConfirmedHighRise = isConfirmedHighRise,
+            isConfirmedHighRise = isConfirmedHighRise || riseReliefForGuard,
             mealAdvisorOneShot = mealAdvisorOneShot,
             reason = reason,
             logChannel = when (logChannel) {

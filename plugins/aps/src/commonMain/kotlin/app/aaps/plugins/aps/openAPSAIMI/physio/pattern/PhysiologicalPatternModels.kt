@@ -128,6 +128,14 @@ data class PhysiologicalPatternInput(
      * instead of silently producing a cap of zero.
      */
     val maxSmbHbU: Double = LEGACY_REFERENCE_MAX_SMB_HB_U,
+    /**
+     * Night growth support is on (`NightGrowthActivation.read(preferences).enabled`: its switch, or an
+     * age under 18 while the switch was never set, or T3C brittle mode). `matchNgr` only fires when it
+     * is on, so a user who turned the switch off no longer gets the NGR SMB cap (2026-12-02 audit).
+     *
+     * Defaulted to on so a caller that forgets it keeps the behaviour of before.
+     */
+    val nightGrowthEnabled: Boolean = true,
     val bgMgdl: Double,
     val targetBgMgdl: Double,
     val highBgBandMgdl: Double,

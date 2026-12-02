@@ -7211,6 +7211,9 @@ READ key=BooleanKey.OApsAIMIContextEnabled value=false
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=0.00
 READ key=DoubleKey.OApsAIMIMaxSMB value=0.00
+READ key=BooleanKey.OApsAIMINightGrowthEnabled value=null
+READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
+READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
 READ key=BooleanKey.OApsAIMISensorConfidenceCgmFirst value=false
 READ key=BooleanKey.OApsAIMIEffortActivityProtection value=false
 READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false

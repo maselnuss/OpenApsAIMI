@@ -49,6 +49,8 @@ object PhysiologicalPatternInputBuilder {
         nowMs: Long,
         /** User's high-BG SMB ceiling; catalogue caps are fractions of it. */
         maxSmbHbU: Double = LEGACY_REFERENCE_MAX_SMB_HB_U,
+        /** `NightGrowthActivation.read(preferences).enabled`; gates the NGR pattern. */
+        nightGrowthEnabled: Boolean = true,
     ): PhysiologicalPatternInput {
         val highBand = HyperTrajectoryHypoCredibility.highBgBandMgdl(targetBgMgdl, highBgPreferenceMgdl)
         var illness = false
@@ -98,6 +100,7 @@ object PhysiologicalPatternInputBuilder {
             trajectoryRelevanceScore = trajectoryRelevanceScore,
             nowMs = nowMs,
             maxSmbHbU = maxSmbHbU,
+            nightGrowthEnabled = nightGrowthEnabled,
         )
     }
 }
