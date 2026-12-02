@@ -4,9 +4,34 @@ import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
+import app.aaps.plugins.aps.openAPSAIMI.autodrive.safety.RiseConfirmation
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdRuntime
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkpdAbsorptionGuard
 import kotlin.math.max
+
+/** Lowest glucose at which a confirmed rise may relieve the absorption guard, whatever High BG is set to. */
+internal const val PKPD_GUARD_RISE_RELIEF_MIN_BG_MGDL: Double = 130.0
+
+/**
+ * Whether a glucose-history-confirmed rise above the user's High BG relieves the absorption guard
+ * (2026-12-02 audit).
+ *
+ * The guard's own "confirmed high rise" flag needs a parabolic acceleration above 0.4, which a steady
+ * meal rise of an undeclared meal rarely shows, so the guard stayed at its x0.5 right after each SMB.
+ * [RiseConfirmation] (clean history, 10 min above 130 mg/dL) is the independent detector AIMI already
+ * runs for Autodrive and the IOB surveillance. It is null during a declared meal (the guard is neutral
+ * in meal modes anyway) and with a short history, which keeps the old behaviour.
+ *
+ * Below [highBgPrefMgdl] (and never below [PKPD_GUARD_RISE_RELIEF_MIN_BG_MGDL]) the guard stays as is:
+ * a "confirmed" rise at low glucose can be sensor noise and has the least room before a low.
+ */
+internal fun pkpdGuardRiseRelief(
+    bg: Double,
+    highBgPrefMgdl: Double,
+    riseLevel: RiseConfirmation.Level?,
+): Boolean =
+    riseLevel == RiseConfirmation.Level.CONFIRMED &&
+        bg >= max(PKPD_GUARD_RISE_RELIEF_MIN_BG_MGDL, highBgPrefMgdl)
 
 internal enum class AimiPkpdGuardLogChannel {
     PIPELINE,
