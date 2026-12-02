@@ -485,11 +485,19 @@ internal object AimiSmbFinalizeMath {
             reasonBits += "🏃effort×${aimiFmt2(effortFactor)} "
         }
 
+        // A dose on the ceiling, or an ask that reached it and was cut by the chain: both are the controller at its
+        // maximum output. Only a tick that still sends a bolus counts (an ask with a final dose of 0 sends nothing).
         val atSmbCeiling = RiseCeilingGuard.isAtCeiling(
             units = finalUnits,
             ceilingU = input.baseLimit,
             highGlucoseCeilingU = input.maxSmbHb,
-        )
+        ) || (
+            finalUnits > 0.0 && RiseCeilingGuard.isRequestAtCeiling(
+                requestedUnits = effectiveProposed,
+                ceilingU = input.baseLimit,
+                highGlucoseCeilingU = input.maxSmbHb,
+            )
+            )
         val nextRepeats = RiseCeilingGuard.nextRepeatCount(
             previous = input.ceilingRepeatCount,
             previousMs = input.ceilingRepeatLastMs,

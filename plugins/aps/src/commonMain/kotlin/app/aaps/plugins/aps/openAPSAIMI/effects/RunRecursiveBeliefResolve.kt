@@ -8,6 +8,7 @@ import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.NightGrowthActivation
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.safety.RiseConfirmation
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextSnapshot
@@ -318,6 +319,7 @@ internal fun decideRecursiveBeliefResolve(
             preferences.get(DoubleKey.OApsAIMIHighBGMaxSMB),
             preferences.get(DoubleKey.OApsAIMIMaxSMB),
         ),
+        nightGrowthEnabled = NightGrowthActivation.read(preferences).enabled,
     )
     val patternSnapshot = PhysiologicalPatternDetector.detect(patternInput)
     writes.setPattern(patternSnapshot)

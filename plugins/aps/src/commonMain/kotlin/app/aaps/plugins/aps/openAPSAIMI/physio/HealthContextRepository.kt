@@ -224,15 +224,18 @@ class HealthContextRepository @Inject constructor(
         val hrvDepression = HrvDepression.of(hrv, hrvBaseline)
 
         val rhr = when {
-            rhrList.isNotEmpty() -> rhrList.minByOrNull { it.bpm }?.bpm ?: 60
+            // The median of the valid morning readings, not the lowest: one outlier day (31, 32 and 33
+            // bpm were seen) made every consumer read a normal heart rate as strongly elevated.
+            // See [MorningRestingHeartRate].
+            rhrList.isNotEmpty() -> MorningRestingHeartRate.of(rhrList) ?: 60
             warmupHcPending -> lastSnapshot.rhrResting
             else -> 60
         }
 
-        // Sleep Debt (Simple calc: Baseline 7.5h - Actual)
+        // Sleep Debt: minutes under the sleep need of [PhysioSleepNeed.HOURS] (5.5 h, the poor-sleep figure).
         val sleepDebt = when {
             sleepData != null && sleepData.hasValidData() ->
-                ((7.5 - sleepData.durationHours) * 60).toInt().coerceAtLeast(0)
+                PhysioSleepNeed.debtMinutes(sleepData.durationHours)
             sleepWarmup -> lastSnapshot.sleepDebtMinutes
             else -> 0
         }
