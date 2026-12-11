@@ -310,6 +310,19 @@ enum class StringKey(
     OApsAIMIThyroidMode("key_aimi_thyroid_mode", "MANUAL", preferenceType = PreferenceType.LIST, title = KeysStrings.pref_title_oaps_aimi_thyroid_mode),
     OApsAIMIThyroidManualStatus("key_aimi_thyroid_manual_status", "EUTHYROID", preferenceType = PreferenceType.LIST, title = KeysStrings.pref_title_oaps_aimi_thyroid_manual_status),
     OApsAIMIThyroidTreatmentPhase("key_aimi_thyroid_treatment_phase", "NONE", preferenceType = PreferenceType.LIST, title = KeysStrings.pref_title_oaps_aimi_thyroid_treatment_phase),
+    /** Reference cap for an SMB at low glucose without a fast rise: OFF, OBSERVE (log only) or ACTIVE. See `RiseReferenceCap`. */
+    OApsAIMIRiseReferenceCapMode("key_aimi_rise_reference_cap_mode", "OBSERVE", preferenceType = PreferenceType.LIST, title = KeysStrings.pref_title_aimi_rise_reference_cap_mode, summary = KeysStrings.pref_summary_aimi_rise_reference_cap_mode),
+    /** Automatic meal prebolus from a fast rise: OFF, OBSERVE (log only) or ACTIVE. See `AutoMealPrebolus`. */
+    OApsAIMIAutoMealPrebolusMode("key_aimi_auto_meal_prebolus_mode", "OBSERVE", preferenceType = PreferenceType.LIST, title = KeysStrings.pref_title_aimi_auto_meal_prebolus_mode, summary = KeysStrings.pref_summary_aimi_auto_meal_prebolus_mode),
+    /** SMB lock at night while glucose is low, no fast rise, no declared meal: OFF, OBSERVE (log only) or ACTIVE. See `NightSmbLock`. */
+    OApsAIMINightSmbLockMode("key_aimi_night_smb_lock_mode", "OBSERVE", preferenceType = PreferenceType.LIST, title = KeysStrings.pref_title_aimi_night_smb_lock_mode, summary = KeysStrings.pref_summary_aimi_night_smb_lock_mode),
+    /** Start and end of the night window of the night SMB lock, as "hh:mm" in local time. See `NightSmbLock`. */
+    OApsAIMINightSmbLockStart("key_aimi_night_smb_lock_start", "21:00", title = KeysStrings.pref_title_aimi_night_smb_lock_start),
+    OApsAIMINightSmbLockEnd("key_aimi_night_smb_lock_end", "07:00", title = KeysStrings.pref_title_aimi_night_smb_lock_end),
+    /** Live sleep detection (watch, Health Connect) counts as the sleep mode for sleep factor and SMB interval: OFF, OBSERVE or ACTIVE. */
+    OApsAIMILiveSleepMode("key_aimi_live_sleep_mode", "OBSERVE", preferenceType = PreferenceType.LIST, title = KeysStrings.pref_title_aimi_live_sleep_mode, summary = KeysStrings.pref_summary_aimi_live_sleep_mode),
+    /** Earliest start of the sleep detection window, "hh:mm" local time; the end is the night end of the night lock. See `SleepWindowDetector`. */
+    OApsAIMISleepWindowStart("key_aimi_sleep_window_start", "23:00", title = KeysStrings.pref_title_aimi_sleep_window_start),
     OApsAIMIThyroidGuardLevel("key_aimi_thyroid_guard_level", "HIGH", preferenceType = PreferenceType.LIST, title = KeysStrings.pref_title_oaps_aimi_thyroid_guard_level),
     // Emergency SOS (Hypo) — SMS-only advanced manager
     AimiEmergencySosPhone(

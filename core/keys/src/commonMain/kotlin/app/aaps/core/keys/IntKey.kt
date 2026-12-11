@@ -646,6 +646,10 @@ enum class IntKey(
     OApsAIMISnackinterval("key_oaps_aimi_snack_interval", 3, 1, 20, defaultedBySM = true, title = KeysStrings.pref_title_oaps_aimi_snackinterval),
     OApsAIMIBFinterval("key_oaps_aimi_BF_interval", 3, 1, 20, defaultedBySM = true, title = KeysStrings.pref_title_oaps_aimi_b_finterval),
     OApsAIMISleepinterval("key_oaps_aimi_sleep_interval", 3, 1, 20, defaultedBySM = true, title = KeysStrings.pref_title_oaps_aimi_sleepinterval),
+    /** Minutes a sleep that is still on at the night end is held until steps end it (0: it ends at the night end). See `SleepWindowDetector`. */
+    OApsAIMISleepLieInMin("key_aimi_sleep_lie_in_min", 180, 0, 360, title = KeysStrings.pref_title_aimi_sleep_lie_in_min),
+    /** A heart rate above this percent of the resting rate counts as awake evidence for the sleep detection. See `SleepWindowDetector`. */
+    OApsAIMISleepAwakeHrPercent("key_aimi_sleep_awake_hr_percent", 140, 110, 250, title = KeysStrings.pref_title_aimi_sleep_awake_hr_percent),
     //OApsAIMIautodriveISF("key_oaps_aimi_autodriveISF",5,1,500),
     OApsAIMIWCycleAvgLength("key_wcycle_avg_length", 28, 20, 90, title = KeysStrings.pref_title_oaps_aimi_w_cycle_avg_length),
     OApsAIMINightGrowthAgeYears("key_oaps_aimi_ngr_age_years", 14, 1, 25, title = KeysStrings.pref_title_oaps_aimi_night_growth_age_years),

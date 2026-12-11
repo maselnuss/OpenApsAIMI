@@ -39,6 +39,7 @@ internal enum class AimiSettingsContentId {
     CardPhysio,
     CardAutodrive,
     CardSafetyAlarms,
+    CardBoostInAimi,
 
     /** Pages inside a card. */
     PreferencesManualModes,
@@ -151,6 +152,8 @@ internal enum class AimiSettingsSectionId {
     AutodriveMaxBasal,
     AutodriveGestures,
     AutodrivePrebolusVariables,
+    BoostFclTest,
+    BoostNight,
     SosEnable,
     SosThresholds,
     SosContacts,
@@ -241,6 +244,7 @@ internal object AimiSettingsScreens {
         AimiSettingsContentId.CardPhysio,
         AimiSettingsContentId.CardAutodrive,
         AimiSettingsContentId.CardSafetyAlarms,
+        AimiSettingsContentId.CardBoostInAimi,
         AimiSettingsContentId.PreferencesManualModes,
         AimiSettingsContentId.PreferencesNightGrowth,
         AimiSettingsContentId.PreferencesThyroid,
@@ -615,6 +619,22 @@ internal object AimiSettingsScreens {
             BooleanKey.OApsAIMIMealConfirmedEarlyRelease, DoubleKey.OApsAIMIHyperEstablishedDevMgdl, DoubleKey.OApsAIMIHyperDeepDevMgdl,
             DoubleKey.OApsAIMIMpcInsulinUPerKgPerStep, BooleanKey.OApsAIMIautodriveAggressiveSmbFloor, BooleanKey.OApsAIMIRiseCeilingGuard,
             DoubleKey.OApsAIMIautodrivesmallPrebolus, DoubleKey.OApsAIMIautodrivePrebolus,
+        ),
+        // Everything this fork adds on top of AIMI, in two sub pages of the "Boost in AIMI" card: the FCL test (fast-rise gate,
+        // meal prebolus, short-rise limit) and night and sleep. The gate defaults are the best rule of the replay (delta 7,
+        // acceleration 3, mean30 off at 0); the old gate is delta 10, mean30 4, acceleration 0.
+        fields(
+            AimiSettingsSectionId.BoostFclTest, AimiSettingsContentId.CardBoostInAimi, AimiSettingsLevel.ADVANCED,
+            DoubleKey.OApsAIMIGateDelta, DoubleKey.OApsAIMIGateAvg30, DoubleKey.OApsAIMIGateAccel,
+            StringKey.OApsAIMIAutoMealPrebolusMode, DoubleKey.OApsAIMIAutoMealFirstPrebolus, DoubleKey.OApsAIMIAutoMealSecondPrebolus,
+            DoubleKey.OApsAIMIAutoMealMinBg,
+            StringKey.OApsAIMIRiseReferenceCapMode, DoubleKey.OApsAIMIRiseCapReleaseBg,
+        ),
+        fields(
+            AimiSettingsSectionId.BoostNight, AimiSettingsContentId.CardBoostInAimi, AimiSettingsLevel.ADVANCED,
+            StringKey.OApsAIMINightSmbLockMode, DoubleKey.OApsAIMINightSmbLockOffset,
+            StringKey.OApsAIMINightSmbLockStart, StringKey.OApsAIMINightSmbLockEnd,
+            StringKey.OApsAIMILiveSleepMode, StringKey.OApsAIMISleepWindowStart, IntKey.OApsAIMISleepLieInMin, IntKey.OApsAIMISleepAwakeHrPercent,
         ),
         // The two weights of the glucose delta. The Autodrive BG and deviation keys are not here:
         // nothing read them, step S3 deleted them.

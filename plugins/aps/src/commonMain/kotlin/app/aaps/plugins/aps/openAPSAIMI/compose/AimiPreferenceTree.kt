@@ -423,6 +423,7 @@ internal class AimiPreferenceTree(
                     },
                 ),
                 autodriveCard(),
+                boostInAimiCard(),
                 sosCard(platform(AimiPlatformPreferenceSlot.SOS_PERMISSIONS)),
             )
         }
@@ -478,6 +479,18 @@ internal class AimiPreferenceTree(
                 ),
             )
         }
+
+        /** Everything added in this fork on top of AIMI, on one page: fast-rise gate, meal prebolus, short-rise limit, night lock, watch sleep. */
+        private fun boostInAimiCard(): AimiFeatureCard = AimiFeatureCard(
+            id = AimiFeatureCardId.BoostInAimi,
+            title = ApsStrings.aimi_card_boost_title,
+            sentence = ApsStrings.aimi_card_boost_sentence,
+            master = null,
+            items = listOf(
+                PreferenceSubScreenDef(key = "aimi_boost_fcl_test", title = ApsStrings.aimi_boost_fcl_test_title, items = shown(AimiSettingsSectionId.BoostFclTest)),
+                PreferenceSubScreenDef(key = "aimi_boost_night", title = ApsStrings.aimi_boost_night_title, items = shown(AimiSettingsSectionId.BoostNight)),
+            ),
+        )
 
         private fun sosCard(permissions: PreferenceItem?): AimiFeatureCard {
             val dependentRows = shown(AimiSettingsSectionId.SosThresholds, AimiSettingsSectionId.SosContacts) + listOfNotNull(permissions)
@@ -584,6 +597,34 @@ internal class AimiPreferenceTree(
                     "TITRATION" to ApsStrings.aimi_thyroid_phase_titration,
                     "STABLE" to ApsStrings.aimi_thyroid_phase_stable,
                     "DE_ESCALATION" to ApsStrings.aimi_thyroid_phase_de_escalation,
+                ),
+            )
+            StringKey.OApsAIMIAutoMealPrebolusMode -> StringKey.OApsAIMIAutoMealPrebolusMode.withEntries(
+                mapOf(
+                    "OFF" to ApsStrings.aimi_auto_meal_prebolus_off,
+                    "OBSERVE" to ApsStrings.aimi_auto_meal_prebolus_observe,
+                    "ACTIVE" to ApsStrings.aimi_auto_meal_prebolus_active,
+                ),
+            )
+            StringKey.OApsAIMIRiseReferenceCapMode -> StringKey.OApsAIMIRiseReferenceCapMode.withEntries(
+                mapOf(
+                    "OFF" to ApsStrings.aimi_rise_reference_cap_off,
+                    "OBSERVE" to ApsStrings.aimi_rise_reference_cap_observe,
+                    "ACTIVE" to ApsStrings.aimi_rise_reference_cap_active,
+                ),
+            )
+            StringKey.OApsAIMINightSmbLockMode -> StringKey.OApsAIMINightSmbLockMode.withEntries(
+                mapOf(
+                    "OFF" to ApsStrings.aimi_night_smb_lock_off,
+                    "OBSERVE" to ApsStrings.aimi_night_smb_lock_observe,
+                    "ACTIVE" to ApsStrings.aimi_night_smb_lock_active,
+                ),
+            )
+            StringKey.OApsAIMILiveSleepMode -> StringKey.OApsAIMILiveSleepMode.withEntries(
+                mapOf(
+                    "OFF" to ApsStrings.aimi_live_sleep_off,
+                    "OBSERVE" to ApsStrings.aimi_live_sleep_observe,
+                    "ACTIVE" to ApsStrings.aimi_live_sleep_active,
                 ),
             )
             StringKey.OApsAIMIThyroidGuardLevel -> StringKey.OApsAIMIThyroidGuardLevel.withEntries(

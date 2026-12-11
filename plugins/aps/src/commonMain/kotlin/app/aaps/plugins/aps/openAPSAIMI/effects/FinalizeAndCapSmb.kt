@@ -4,9 +4,12 @@ import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
+import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.TimestampedBgSample
 import app.aaps.plugins.aps.openAPSAIMI.activity.EffortActivityBelief
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorVerdictCache
+import app.aaps.plugins.aps.openAPSAIMI.aimiCivilClock
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt3
@@ -35,7 +38,9 @@ import app.aaps.plugins.aps.openAPSAIMI.recursive.RbtResolutionBridge
 import app.aaps.plugins.aps.openAPSAIMI.release.HyperTrajectoryHypoCredibility
 import app.aaps.plugins.aps.openAPSAIMI.safety.AimiSmbFinalizeMath
 import app.aaps.plugins.aps.openAPSAIMI.safety.InsulinStackingStance
+import app.aaps.plugins.aps.openAPSAIMI.safety.NightSmbLock
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoDeliveryAuthority
+import app.aaps.plugins.aps.openAPSAIMI.safety.RiseReferenceCap
 import app.aaps.plugins.aps.openAPSAIMI.safety.SafetyNet
 import app.aaps.plugins.aps.openAPSAIMI.safety.signalEventualDrop
 import app.aaps.plugins.aps.openAPSAIMI.safety.signalMinPredDrop
@@ -277,6 +282,12 @@ internal fun decideFinalizeAndCapSmb(
     restoreGuards: AimiFinalizeRestoreGuards,
     smbAction: AimiSmbActionType,
     format2f: (Float) -> String,
+    /** Bucketed glucose of the last 30 minutes, newest first; for [RiseReferenceCap]. */
+    recentBgSamples: List<TimestampedBgSample> = emptyList(),
+    /** Insulin sensitivity of this tick in mg/dL per U; for [RiseReferenceCap]. */
+    isfMgdl: Double = 0.0,
+    /** Declared sleep or live sleep detection; starts [NightSmbLock] outside its clock window. */
+    asleepNow: Boolean = false,
 ): FinalizeSmbSideEffects? {
     if (postHypo.active && postHypo.suppressMealDelivery && !isExplicitUserAction) {
         consoleLog.add(PostHypoDeliveryAuthority.formatLogLine(postHypo))
@@ -507,7 +518,68 @@ internal fun decideFinalizeAndCapSmb(
         withheldU = out.riseCeilingWithheldU,
     )
     val proposedFloat = out.effectiveProposed.toFloat()
-    val finalUnits = out.finalUnits
+    val refCap = RiseReferenceCap.evaluate(
+        mode = RiseReferenceCap.Mode.fromKey(preferences.get(StringKey.OApsAIMIRiseReferenceCapMode)),
+        bg = bg,
+        samples = recentBgSamples,
+        minPredBg = minPredForStacking,
+        eventualBg = eventualForStacking,
+        targetBg = targetBg.toDouble(),
+        isf = isfMgdl,
+        mealDeclared = isExplicitUserAction || mealModeCondition || restoreGuards.declaredMealWindowActive() || mealFlags.anyManualMeal(),
+        releaseBg = preferences.get(DoubleKey.OApsAIMIRiseCapReleaseBg),
+        gate = RiseReferenceCap.Gate(
+            delta = preferences.get(DoubleKey.OApsAIMIGateDelta),
+            avg30 = preferences.get(DoubleKey.OApsAIMIGateAvg30),
+            accel = preferences.get(DoubleKey.OApsAIMIGateAccel),
+        ),
+    )
+    val gateForLock = RiseReferenceCap.Gate(
+        delta = preferences.get(DoubleKey.OApsAIMIGateDelta),
+        avg30 = preferences.get(DoubleKey.OApsAIMIGateAvg30),
+        accel = preferences.get(DoubleKey.OApsAIMIGateAccel),
+    )
+    val civilNow = aimiCivilClock(clock.nowMs())
+    val nightMode = NightSmbLock.Mode.fromKey(preferences.get(StringKey.OApsAIMINightSmbLockMode))
+    val nightWindow = NightSmbLock.windowActive(
+        minuteOfDay = civilNow.hour * 60 + civilNow.minute,
+        startMin = NightSmbLock.parseMinutes(preferences.get(StringKey.OApsAIMINightSmbLockStart), NightSmbLock.DEFAULT_START),
+        endMin = NightSmbLock.parseMinutes(preferences.get(StringKey.OApsAIMINightSmbLockEnd), NightSmbLock.DEFAULT_END),
+    )
+    val nightLock = NightSmbLock.evaluate(
+        mode = nightMode,
+        windowActive = nightWindow,
+        asleep = asleepNow,
+        bg = bg,
+        samples = recentBgSamples,
+        minPredBg = minPredForStacking,
+        eventualBg = eventualForStacking,
+        targetBg = targetBg.toDouble(),
+        isf = isfMgdl,
+        mealDeclared = isExplicitUserAction || mealModeCondition || restoreGuards.declaredMealWindowActive() || mealFlags.anyManualMeal(),
+        offset = preferences.get(DoubleKey.OApsAIMINightSmbLockOffset),
+        gate = gateForLock,
+    )
+    val afterRefCap = refCap.limit(out.finalUnits)
+    val finalUnits = nightLock?.limit(afterRefCap) ?: afterRefCap
+    if (nightLock != null && afterRefCap > 0.0) {
+        val f = nightLock.features
+        consoleLog.add(
+            "NIGHT_SMB_LOCK: mode=${nightLock.mode} applies=${nightLock.applies} why=${nightLock.reason} window=$nightWindow asleep=$asleepNow " +
+                "dose=${format2f(afterRefCap.toFloat())} cap=${format2f(nightLock.capU.toFloat())} " +
+                "withheld=${format2f(nightLock.withheldIfActive(afterRefCap).toFloat())} bg=${format2f(bg.toFloat())} " +
+                "d=${f?.delta?.let { format2f(it.toFloat()) }} acc=${f?.accel?.let { format2f(it.toFloat()) }}",
+        )
+    }
+    if (refCap.mode != RiseReferenceCap.Mode.OFF && out.finalUnits > 0.0) {
+        val f = refCap.features
+        consoleLog.add(
+            "RISE_REF_CAP: mode=${refCap.mode} applies=${refCap.applies} why=${refCap.reason} dose=${format2f(out.finalUnits.toFloat())} " +
+                "cap=${format2f(refCap.capU.toFloat())} ref=${format2f(refCap.referenceU.toFloat())} " +
+                "withheld=${format2f(refCap.withheldIfActive(out.finalUnits).toFloat())} " +
+                "d=${f?.delta?.let { format2f(it.toFloat()) }} a15=${f?.avg15?.let { format2f(it.toFloat()) }} a30=${f?.avg30?.let { format2f(it.toFloat()) }} acc=${f?.accel?.let { format2f(it.toFloat()) }}",
+        )
+    }
     val safeCap = out.safeCap
     val gatedUnits = out.gatedAfterStacking
     val trace = bindingDraft.current().copy(
@@ -572,7 +644,14 @@ internal fun decideFinalizeAndCapSmb(
                 draft
             }
         }
-        .appendStage("TERMINAL_PROTECTIONS", out.afterRestoreGuards, finalUnits, phase = "FINALIZE", kind = "GUARD")
+        .appendStage("TERMINAL_PROTECTIONS", out.afterRestoreGuards, out.finalUnits, phase = "FINALIZE", kind = "GUARD")
+        .let { draft ->
+            if (finalUnits < out.finalUnits - SmbBindingTrace.REDUCTION_TOLERANCE_U) {
+                draft.appendStage("RISE_REFERENCE_CAP", out.finalUnits, finalUnits, refCap.capU, phase = "FINALIZE", kind = "CAP")
+            } else {
+                draft
+            }
+        }
 
     if (finalUnits > 0) {
         latch.markDelivered(clock.nowMs())

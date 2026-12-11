@@ -50,6 +50,7 @@ class AimiPreferenceTreeTest {
         AimiSettingsContentId.PreferencesEndometriosis,
         AimiSettingsContentId.PreferencesT3c,
         AimiSettingsContentId.PreferencesAutodrivePrebolusVars,
+        AimiSettingsContentId.CardBoostInAimi,
         AimiSettingsContentId.ExpertFamilies,
         AimiSettingsContentId.PreferencesAdaptiveBasal,
         AimiSettingsContentId.PreferencesTrajectory,

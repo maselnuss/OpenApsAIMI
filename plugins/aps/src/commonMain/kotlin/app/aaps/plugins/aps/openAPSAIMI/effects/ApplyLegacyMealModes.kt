@@ -9,11 +9,15 @@ import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.DoubleKey
+import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.ApsStrings
+import app.aaps.plugins.aps.openAPSAIMI.TimestampedBgSample
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import app.aaps.plugins.aps.openAPSAIMI.basal.FclMealBasal
+import app.aaps.plugins.aps.openAPSAIMI.safety.AutoMealPrebolus
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoDeliveryAuthority
+import app.aaps.plugins.aps.openAPSAIMI.safety.RiseReferenceCap
 
 /**
  * Tick members [applyLegacyMealModes] already holds when the reference enters the function.
@@ -46,6 +50,10 @@ internal class LegacyMealTickState(
     var lastBolusSmbUnit: Float,
     var lastSmbCapped: Double,
     var lastSmbFinal: Double,
+    /** Bucketed glucose of the last 30 minutes, newest first; for the automatic meal prebolus. */
+    val recentBgSamples: List<TimestampedBgSample> = emptyList(),
+    /** Declared sleep or confident live sleep detection; the automatic meal prebolus never fires then. */
+    val asleep: Boolean = false,
 )
 
 internal fun applyLegacyMealModes(
@@ -313,6 +321,53 @@ internal fun applyLegacyMealModes(
         rT.units = null
         log.add("🍱 LEGACY_MEAL_TBR_MAINT[${legacyMealMaint.second}] rt=${legacyMealMaint.first}m (no prebolus this tick)")
         return rT
+    }
+
+    // Automatic meal prebolus in two doses: the rise is the signal, nothing is declared. Reached only when no meal mode acted.
+    val autoMode = AutoMealPrebolus.Mode.fromKey(preferences.get(StringKey.OApsAIMIAutoMealPrebolusMode))
+    val autoPrefix = if (autoMode == AutoMealPrebolus.Mode.ACTIVE) "AUTO_MEAL" else "AUTO_MEAL_OBS"
+    val autoNow = dateUtil.now()
+    val autoFirstAt = LegacyPrebolusMemory.firedAt["${autoPrefix}_P1"]
+    val autoSecondAt = LegacyPrebolusMemory.firedAt["${autoPrefix}_P2"]
+    val autoMeal = AutoMealPrebolus.evaluate(
+        mode = autoMode,
+        bg = state.bg,
+        samples = state.recentBgSamples,
+        firstU = rbf(DoubleKey.OApsAIMIAutoMealFirstPrebolus),
+        secondU = rbf(DoubleKey.OApsAIMIAutoMealSecondPrebolus),
+        firstAgeMin = autoFirstAt?.let { (autoNow - it) / 60_000L },
+        secondGiven = autoFirstAt != null && autoSecondAt != null && autoSecondAt >= autoFirstAt,
+        iob = state.iob.toDouble(),
+        maxIob = state.maxIob,
+        mealModeDeclared = fclDeclared || state.mealTime || state.bfastTime || state.lunchTime || state.dinnerTime ||
+            state.highCarbTime || state.snackTime || state.sportTime,
+        blockedByHypo = state.hasHypoRecovery || (state.postHypo.active && state.postHypo.suppressMealDelivery),
+        gate = RiseReferenceCap.Gate(
+            delta = rbf(DoubleKey.OApsAIMIGateDelta),
+            avg30 = rbf(DoubleKey.OApsAIMIGateAvg30),
+            accel = rbf(DoubleKey.OApsAIMIGateAccel),
+        ),
+        minBg = rbf(DoubleKey.OApsAIMIAutoMealMinBg),
+        asleep = state.asleep,
+    )
+    if (autoMeal.fires) {
+        val f = autoMeal.features
+        val tag = "${autoPrefix}_${if (autoMeal.phase == AutoMealPrebolus.Phase.FIRST) "P1" else "P2"}"
+        val detail = "phase=${autoMeal.phase} units=${aimiFmt2(autoMeal.units)} bg=${aimiFmt2(state.bg)} " +
+            "d=${f?.delta?.let { aimiFmt2(it) }} a15=${f?.avg15?.let { aimiFmt2(it) }} a30=${f?.avg30?.let { aimiFmt2(it) }} acc=${f?.accel?.let { aimiFmt2(it) }}"
+        if (autoMode == AutoMealPrebolus.Mode.ACTIVE) {
+            // The latch holds for runtime + 90 s; two minutes less than the re-arm keeps it from outlasting the series.
+            setLegacyPrebolusUnits(autoMeal.units, tag, AutoMealPrebolus.REARM_MIN - 2) { u ->
+                rT.reason.append("Auto meal prebolus ${aimiFmt2(u)} U (${autoMeal.phase})\n")
+                log.add("🍽️ AUTO_MEAL mode=ACTIVE gave $detail")
+            }
+            markLegacyMealDecision()
+            return rT
+        }
+        LegacyPrebolusMemory.firedAt[tag] = autoNow
+        log.add("🍽️ AUTO_MEAL mode=OBSERVE would give $detail")
+    } else if (autoMode != AutoMealPrebolus.Mode.OFF && autoMeal.reason == "iob_over_max") {
+        log.add("🍽️ AUTO_MEAL mode=$autoMode held: IOB ${aimiFmt2(state.iob)} + ${aimiFmt2(autoMeal.units)} U over MaxIOB")
     }
     return null
 }

@@ -811,6 +811,27 @@
     <string name="pref_title_oaps_aimi_b_finterval">AIMI BF interval</string>
     <string name="pref_title_oaps_aimi_sleepinterval">AIMI sleep interval</string>
     <string name="pref_title_oaps_aimi_w_cycle_avg_length">AIMI cycle average length</string>
+    <string name="pref_title_aimi_rise_reference_cap_mode">Limit the bolus on short rises at low glucose</string>
+    <string name="pref_summary_aimi_rise_reference_cap_mode">Under 130 mg/dL, with no declared meal and no fast rise (as set in the fast-rise gate under Experimental), a bolus is limited to the classic dose, (lower of minimum predicted and eventual glucose minus target) / sensitivity, but not below 0.2 U. A short rise to about 115 mg/dL then no longer gets 1 to 2 U that is not needed. A meal you declare, a fast rise, or glucose from 130 mg/dL lifts the limit. Off: nothing happens. Observe: nothing is changed, the log line RISE_REF_CAP shows what the limit would have held back. On: boluses are really limited, and a slow meal can rise higher before the limit lifts at 130 mg/dL.</string>
+    <string name="pref_title_aimi_auto_meal_prebolus_mode">Meal prebolus from a fast rise</string>
+    <string name="pref_summary_aimi_auto_meal_prebolus_mode">When glucose rises like a meal rises (as set in the fast-rise gate under Experimental: 5-minute change, acceleration, 15- and 30-minute averages) and no meal mode is on, a first prebolus goes out like the first prebolus of a meal mode. 10 to 20 minutes later a second one follows if glucose is still rising. Neither is held by Max SMB, but they are not given at glucose under 90 mg/dL, during a hypo recovery, or when they would take IOB over Max IOB, and a new series starts only after 90 minutes. Off: nothing happens. Observe: nothing is given, the log line AUTO_MEAL shows what would have gone out. On: the prebolus is really given.</string>
+    <string name="pref_title_aimi_auto_meal_first_prebolus">Meal prebolus from a fast rise: first dose (U)</string>
+    <string name="pref_title_aimi_auto_meal_second_prebolus">Meal prebolus from a fast rise: second dose (U, 0 = off)</string>
+    <string name="pref_title_aimi_gate_delta">Fast-rise gate: change in 5 min at least (mg/dL)</string>
+    <string name="pref_title_aimi_gate_avg30">Fast-rise gate: mean rise over 30 min at least (mg/dL per 5 min, 0 = off)</string>
+    <string name="pref_title_aimi_gate_accel">Fast-rise gate: acceleration at least (mg/dL per 5 min, 0 = off)</string>
+    <string name="pref_title_aimi_auto_meal_min_bg">Meal prebolus from a fast rise: lowest glucose (mg/dL)</string>
+    <string name="pref_title_aimi_rise_cap_release_bg">Limit on short rises: lifted from this glucose (mg/dL)</string>
+    <string name="pref_title_aimi_night_smb_lock_mode">No bolus at night while glucose is low</string>
+    <string name="pref_summary_aimi_night_smb_lock_mode">At night (window below) or while you sleep, a bolus is limited to the classic dose, (lower of minimum predicted and eventual glucose minus target) / sensitivity, as long as glucose is under target plus the offset below, no meal is declared and the rise is not fast (as set in the fast-rise gate). A late dinner or a fast rise lifts the limit. Off: nothing happens. Observe: nothing is changed, the log line NIGHT_SMB_LOCK shows what the lock would have held back. On: boluses are really limited.</string>
+    <string name="pref_title_aimi_night_smb_lock_offset">Night lock: lifted from target plus (mg/dL)</string>
+    <string name="pref_title_aimi_night_smb_lock_start">Night lock: night starts at (hh:mm)</string>
+    <string name="pref_title_aimi_night_smb_lock_end">Night lock: night ends at (hh:mm)</string>
+    <string name="pref_title_aimi_live_sleep_mode">Watch sleep counts as sleep mode</string>
+    <string name="pref_title_aimi_sleep_window_start">Sleep detection: earliest start of sleep (hh:mm)</string>
+    <string name="pref_title_aimi_sleep_awake_hr_percent">Sleep detection: heart rate above this % of your resting rate means awake</string>
+    <string name="pref_title_aimi_sleep_lie_in_min">Sleep detection: keep sleep after the night end (minutes)</string>
+    <string name="pref_summary_aimi_live_sleep_mode">The watch heart rate and steps decide whether you are asleep, but only between the earliest start of sleep and the night end (plus the lie-in). Sleep starts when your heart rate stays near your resting rate with almost no steps for 10 minutes, or, when the watch sends few heart rate values, after 30 minutes with almost no steps and no clearly raised heart rate. A clearly raised heart rate (see below) keeps sleep from starting and ends it near the night end; steps end it too. While it applies, the sleep factor and the sleep SMB interval work as if you had set the sleep note. Off: only the sleep note counts. Observe: the log line SLEEP_WINDOW shows the state, SLEEP_LIVE when it would have applied. On: it applies. The night SMB lock and the meal prebolus use this sleep state in every mode.</string>
     <string name="pref_title_oaps_aimi_night_growth_age_years">AIMI night growth age years</string>
     <string name="pref_title_oaps_aimi_intratick_stall_seconds">AIMI intratick stall seconds</string>
     <string name="pref_title_aimi_auditor_max_per_hour">AIMI auditor max per hour</string>

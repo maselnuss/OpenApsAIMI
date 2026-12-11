@@ -493,7 +493,7 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.PhysiologicalPhaseClassifier
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioContextMTR
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioLatentState
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioLatentStateBuilder
-import app.aaps.plugins.aps.openAPSAIMI.physio.SleepLiveDetector
+import app.aaps.plugins.aps.openAPSAIMI.physio.SleepWindowDetector
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalAdaptiveMultiplier
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalNeuralLearner
 import app.aaps.plugins.aps.openAPSAIMI.physio.CircadianMealProfileStore
@@ -506,6 +506,7 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.pattern.PhysiologicalPatternExpor
 import app.aaps.plugins.aps.openAPSAIMI.physio.pattern.PhysiologicalPatternInputBuilder
 import app.aaps.plugins.aps.openAPSAIMI.physio.pattern.PhysiologicalPatternSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.safety.EffectiveIobReleaseAuthority
+import app.aaps.plugins.aps.openAPSAIMI.safety.NightSmbLock
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoAggressiveRiseExit
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoDeliveryAuthority
 import app.aaps.plugins.aps.openAPSAIMI.safety.CorrectionAggressionBasalCap
@@ -11631,6 +11632,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             },
             smbAction = legacySmbAction,
             format2f = { app.aaps.core.data.format.NumberFormat.withDecimalsHalfUp(6).format(it.toDouble(), '.') },
+            recentBgSamples = glucoseStatusCalculatorAimi.getBucketedGlucoseSinceMinutes(35),
+            isfMgdl = variableSensitivity.toDouble(),
+            asleepNow = work.sleepTime || liveAsleepInNight(),
         ) ?: return
         work.lastDecisionSource = side.decisionSource
         work.lastSmbProposed = side.smbProposed
@@ -12220,6 +12224,66 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             ),
         )
     }
+    /** State of [SleepWindowDetector] between ticks (in memory; after an app restart it starts awake). */
+    private var sleepWindowState = SleepWindowDetector.State()
+
+    /** The `SLEEP_WINDOW:` log line of the last [liveAsleepInNight] call. */
+    private var sleepWindowLog: String = ""
+
+    /**
+     * Live sleep from the watch heart rate and steps, with a sleep window, a 10 minute hold and a fallback when the heart
+     * rate is missing ([SleepWindowDetector], a port of the Boost fork sleep detector). It replaces the single-tick
+     * [app.aaps.plugins.aps.openAPSAIMI.physio.SleepLiveDetector] for this use: in the phone log of 04. to 12.12.2026 that one
+     * said "asleep" while sitting still at 10 to 15:40 on 5 of 8 days, and almost never at night (resting heart rate 31 in
+     * the log on 07. to 11.12., heart rate above the threshold, samples missing). The window runs from the earliest start
+     * of sleep to the night end of the night lock, plus the lie-in; the sleep note is not part of it ([sleepForSmb] and the
+     * callers add it) because the note is read back by the live detector.
+     */
+    private fun liveAsleepInNight(): Boolean {
+        val snapshot = physioAdapter.getLatestSnapshot()
+        val nowMs = aimiWallClockMs()
+        val civil = aimiCivilClock(nowMs)
+        val result = SleepWindowDetector.evaluate(
+            sleepWindowState,
+            SleepWindowDetector.Inputs(
+                nowMs = nowMs,
+                minuteOfDay = civil.hour * 60 + civil.minute,
+                sleepStartMin = NightSmbLock.parseMinutes(
+                    preferences.get(StringKey.OApsAIMISleepWindowStart), SleepWindowDetector.DEFAULT_START
+                ),
+                nightEndMin = NightSmbLock.parseMinutes(
+                    preferences.get(StringKey.OApsAIMINightSmbLockEnd), NightSmbLock.DEFAULT_END
+                ),
+                lieInMin = preferences.get(IntKey.OApsAIMISleepLieInMin),
+                awakeHrPercent = preferences.get(IntKey.OApsAIMISleepAwakeHrPercent),
+                hrNowBpm = snapshot.hrNow,
+                hrMeasuredAtMs = snapshot.hrMeasuredAtMs,
+                restingHrBpm = snapshot.rhrResting,
+                steps15 = snapshot.stepsLast15m,
+                steps60 = snapshot.stepsLast60m,
+            )
+        )
+        sleepWindowState = result.state
+        sleepWindowLog = result.log
+        return result.asleep
+    }
+
+    /**
+     * Sleep as the SMB scaling (sleep factor) and the SMB interval see it: the sleep note, or, when the setting
+     * "Watch sleep counts as sleep mode" is on, the live detection ([liveAsleepInNight]).
+     * `work.sleepTime` itself stays the note only, because the live detector reads it back as its therapy source.
+     */
+    private fun sleepForSmb(logObserve: Boolean = false): Boolean {
+        if (work.sleepTime) return true
+        val live = liveAsleepInNight()
+        if (logObserve) work.consoleLog.add(sleepWindowLog)
+        val mode = preferences.get(StringKey.OApsAIMILiveSleepMode)
+        if (mode == "OFF" || !live) return false
+        if (mode == "ACTIVE") return true
+        if (logObserve) work.consoleLog.add("SLEEP_LIVE: mode=OBSERVE would count as sleep (sleep factor and SMB interval)")
+        return false
+    }
+
     private fun calculateSMBInterval(): Int {
         val out = AimiHypoSmbSafety.smbInterval(
             AimiHypoSmbSafety.SmbIntervalInput(
@@ -12236,7 +12300,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 bfastTime = bfastTime,
                 lunchTime = lunchTime,
                 dinnerTime = dinnerTime,
-                sleepTime = work.sleepTime,
+                sleepTime = sleepForSmb(),
                 highCarbTime = highCarbTime,
                 lowCarbTime = work.lowCarbTime,
                 intervals = AimiHypoSmbSafety.SmbIntervals(
@@ -13055,7 +13119,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 honeymoon = honeymoon, hourOfDay = hourOfDay,
                 mealTime = mealTime, bfastTime = bfastTime, lunchTime = lunchTime,
                 dinnerTime = dinnerTime, highCarbTime = highCarbTime, snackTime = snackTime,
-                sleepTime = work.sleepTime,
+                sleepTime = sleepForSmb(logObserve = true),
                 recentSteps5Minutes = recentSteps5Minutes, recentSteps10Minutes = recentSteps10Minutes ?: 0,
                 recentSteps30Minutes = recentSteps30Minutes ?: 0, recentSteps60Minutes = recentSteps60Minutes ?: 0,
                 recentSteps180Minutes = recentSteps180Minutes ?: 0,
@@ -13207,6 +13271,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             lastBolusSmbUnit = work.lastBolusSMBUnit,
             lastSmbCapped = work.lastSmbCapped,
             lastSmbFinal = work.lastSmbFinal,
+            recentBgSamples = glucoseStatusCalculatorAimi.getBucketedGlucoseSinceMinutes(35),
+            asleep = work.sleepTime || liveAsleepInNight(),
         )
         val result = decideLegacyMealModes(
             profile = profile,
