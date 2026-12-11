@@ -9,11 +9,17 @@ import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.DoubleKey
+import app.aaps.core.keys.IntKey
+import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.ApsStrings
+import app.aaps.plugins.aps.openAPSAIMI.TimestampedBgSample
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import app.aaps.plugins.aps.openAPSAIMI.basal.FclMealBasal
+import app.aaps.plugins.aps.openAPSAIMI.safety.AutoMealPrebolus
+import app.aaps.plugins.aps.openAPSAIMI.safety.AutodriveNightLimit
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoDeliveryAuthority
+import app.aaps.plugins.aps.openAPSAIMI.safety.RiseReferenceCap
 
 /**
  * Tick members [applyLegacyMealModes] already holds when the reference enters the function.
@@ -43,9 +49,17 @@ internal class LegacyMealTickState(
     val delta: Double,
     val hasHypoRecovery: Boolean,
     val postHypo: PostHypoDeliveryAuthority.Decision,
+    /** The authority the previous tick ended with: this tick works its own out only after the meal modes ran. */
+    val previousPostHypo: PostHypoDeliveryAuthority.Decision = PostHypoDeliveryAuthority.INACTIVE,
+    /** Wall-clock time the low-glucose protection last acted (`SafetyLGS_T1`/`T2`), 0 for never; for the automatic meal prebolus. */
+    val lastLgsAtMs: Long = 0L,
     var lastBolusSmbUnit: Float,
     var lastSmbCapped: Double,
     var lastSmbFinal: Double,
+    /** Bucketed glucose of the last 30 minutes, newest first; for the automatic meal prebolus. */
+    val recentBgSamples: List<TimestampedBgSample> = emptyList(),
+    /** Declared sleep or confident live sleep detection; the automatic meal prebolus never fires then. */
+    val asleep: Boolean = false,
 )
 
 internal fun applyLegacyMealModes(
@@ -313,6 +327,83 @@ internal fun applyLegacyMealModes(
         rT.units = null
         log.add("🍱 LEGACY_MEAL_TBR_MAINT[${legacyMealMaint.second}] rt=${legacyMealMaint.first}m (no prebolus this tick)")
         return rT
+    }
+
+    // Automatic meal prebolus in two doses: the rise is the signal, nothing is declared. Reached only when no meal mode acted.
+    val autoMode = AutoMealPrebolus.Mode.fromKey(preferences.get(StringKey.OApsAIMIAutoMealPrebolusMode))
+    val autoPrefix = if (autoMode == AutoMealPrebolus.Mode.ACTIVE) "AUTO_MEAL" else "AUTO_MEAL_OBS"
+    val autoNow = dateUtil.now()
+    // A confirmed rise lifts "asleep" here as it does for the Autodrive night limit, but only in the mode ACTIVE of that setting:
+    // a person who sits still on the sofa reads as asleep, and a late meal must not be held back by that.
+    val autoAsleep = state.asleep && !(
+        AutodriveNightLimit.Mode.fromKey(preferences.get(StringKey.OApsAIMIAutodriveNightMode)) == AutodriveNightLimit.Mode.ACTIVE &&
+            AutodriveNightLimit.riseReleased(
+                state.bg, RiseReferenceCap.features(state.recentBgSamples), preferences.get(DoubleKey.OApsAIMIAutodriveNightReleaseBg),
+            )
+        )
+    val autoFirstAt = LegacyPrebolusMemory.firedAt["${autoPrefix}_P1"]
+    val autoSecondAt = LegacyPrebolusMemory.firedAt["${autoPrefix}_P2"]
+    val autoFirstBg = autoFirstAt?.let { AutoMealPrebolus.bgAt(state.recentBgSamples, it) }
+    // Minutes since the low-glucose protection last acted; null for never (or after an app start).
+    val autoLgsAgeMin = state.lastLgsAtMs.takeIf { it > 0L }?.let { (autoNow - it).coerceAtLeast(0L) / 60_000L }
+    val autoMeal = AutoMealPrebolus.evaluate(
+        mode = autoMode,
+        bg = state.bg,
+        samples = state.recentBgSamples,
+        firstU = rbf(DoubleKey.OApsAIMIAutoMealFirstPrebolus),
+        secondU = rbf(DoubleKey.OApsAIMIAutoMealSecondPrebolus),
+        firstAgeMin = autoFirstAt?.let { (autoNow - it) / 60_000L },
+        secondGiven = autoFirstAt != null && autoSecondAt != null && autoSecondAt >= autoFirstAt,
+        iob = state.iob.toDouble(),
+        maxIob = state.maxIob,
+        mealModeDeclared = fclDeclared || state.mealTime || state.bfastTime || state.lunchTime || state.dinnerTime ||
+            state.highCarbTime || state.snackTime || state.sportTime,
+        // A rise after a low is no meal. The authority of this tick is worked out after the meal modes ran, so the one
+        // of the previous tick stands in for it; without that the guard never reached this prebolus.
+        blockedByHypo = state.hasHypoRecovery ||
+            (state.postHypo.active && state.postHypo.suppressMealDelivery) ||
+            (state.previousPostHypo.active && state.previousPostHypo.suppressMealDelivery),
+        gate = RiseReferenceCap.gateFromSettings(
+                rbf(DoubleKey.OApsAIMIGateDelta), rbf(DoubleKey.OApsAIMIGateAccel),
+                rbf(DoubleKey.OApsAIMIGateAltDelta), rbf(DoubleKey.OApsAIMIGateAltAccel),
+            ),
+        minBg = rbf(DoubleKey.OApsAIMIAutoMealMinBg),
+        asleep = autoAsleep,
+        firstBg = autoFirstBg,
+        secondMinRise = rbf(DoubleKey.OApsAIMIAutoMealSecondMinRise),
+        secondMinDelta = rbf(DoubleKey.OApsAIMIAutoMealSecondMinDelta),
+        secondToMin = preferences.get(IntKey.OApsAIMIAutoMealSecondToMin).toLong(),
+        lgsAgeMin = autoLgsAgeMin,
+        lgsBlockMin = preferences.get(IntKey.OApsAIMIAutoMealLgsBlockMin).toLong(),
+    )
+    if (autoMeal.fires) {
+        val f = autoMeal.features
+        val tag = "${autoPrefix}_${if (autoMeal.phase == AutoMealPrebolus.Phase.FIRST) "P1" else "P2"}"
+        val detail = "phase=${autoMeal.phase} units=${aimiFmt2(autoMeal.units)} bg=${aimiFmt2(state.bg)} " +
+            "d=${f?.delta?.let { aimiFmt2(it) }} a15=${f?.avg15?.let { aimiFmt2(it) }} a30=${f?.avg30?.let { aimiFmt2(it) }} acc=${f?.accel?.let { aimiFmt2(it) }}" +
+            (if (autoMeal.phase == AutoMealPrebolus.Phase.SECOND) " rise=${autoFirstBg?.let { aimiFmt2(state.bg - it) }}" else "")
+        if (autoMode == AutoMealPrebolus.Mode.ACTIVE) {
+            // The latch holds for runtime + 90 s; two minutes less than the re-arm keeps it from outlasting the series.
+            setLegacyPrebolusUnits(autoMeal.units, tag, AutoMealPrebolus.REARM_MIN - 2) { u ->
+                rT.reason.append("Auto meal prebolus ${aimiFmt2(u)} U (${autoMeal.phase})\n")
+                log.add("🍽️ AUTO_MEAL mode=ACTIVE gave $detail")
+            }
+            markLegacyMealDecision()
+            return rT
+        }
+        LegacyPrebolusMemory.firedAt[tag] = autoNow
+        log.add("🍽️ AUTO_MEAL mode=OBSERVE would give $detail")
+    } else if (autoMode != AutoMealPrebolus.Mode.OFF && autoMeal.reason == "iob_over_max") {
+        log.add("🍽️ AUTO_MEAL mode=$autoMode held: IOB ${aimiFmt2(state.iob)} + ${aimiFmt2(autoMeal.units)} U over MaxIOB")
+    } else if (autoMode != AutoMealPrebolus.Mode.OFF && (autoMeal.features?.delta ?: 0.0) >= 5.0) {
+        // Why nothing was given on a rising tick. Written only from a 5 mg/dL rise on, so a flat night adds no lines.
+        val f = autoMeal.features
+        log.add(
+            "🍽️ AUTO_MEAL_SKIP: mode=$autoMode why=${autoMeal.reason} bg=${aimiFmt2(state.bg)} " +
+                "d=${f?.delta?.let { aimiFmt2(it) }} a15=${f?.avg15?.let { aimiFmt2(it) }} a30=${f?.avg30?.let { aimiFmt2(it) }} " +
+                "acc=${f?.accel?.let { aimiFmt2(it) }} firstAge=${autoFirstAt?.let { (autoNow - it) / 60_000L }}m " +
+                "rise=${autoFirstBg?.let { aimiFmt2(state.bg - it) }} lgsAge=${autoLgsAgeMin}m"
+        )
     }
     return null
 }

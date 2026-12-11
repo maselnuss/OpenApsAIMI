@@ -39,6 +39,7 @@ internal enum class AimiSettingsContentId {
     CardPhysio,
     CardAutodrive,
     CardSafetyAlarms,
+    CardBoostInAimi,
 
     /** Pages inside a card. */
     PreferencesManualModes,
@@ -151,6 +152,9 @@ internal enum class AimiSettingsSectionId {
     AutodriveMaxBasal,
     AutodriveGestures,
     AutodrivePrebolusVariables,
+    BoostFclTest,
+    BoostLimits,
+    BoostNight,
     SosEnable,
     SosThresholds,
     SosContacts,
@@ -241,6 +245,7 @@ internal object AimiSettingsScreens {
         AimiSettingsContentId.CardPhysio,
         AimiSettingsContentId.CardAutodrive,
         AimiSettingsContentId.CardSafetyAlarms,
+        AimiSettingsContentId.CardBoostInAimi,
         AimiSettingsContentId.PreferencesManualModes,
         AimiSettingsContentId.PreferencesNightGrowth,
         AimiSettingsContentId.PreferencesThyroid,
@@ -615,6 +620,37 @@ internal object AimiSettingsScreens {
             BooleanKey.OApsAIMIMealConfirmedEarlyRelease, DoubleKey.OApsAIMIHyperEstablishedDevMgdl, DoubleKey.OApsAIMIHyperDeepDevMgdl,
             DoubleKey.OApsAIMIMpcInsulinUPerKgPerStep, BooleanKey.OApsAIMIautodriveAggressiveSmbFloor, BooleanKey.OApsAIMIRiseCeilingGuard,
             DoubleKey.OApsAIMIautodrivesmallPrebolus, DoubleKey.OApsAIMIautodrivePrebolus,
+        ),
+        // Everything this fork adds on top of AIMI, in three sub pages of the "Boost in AIMI" card: the Auto meal page (the meal prebolus switch, the
+        // fast-rise gate, the doses), the safety limits and night and sleep. The gate defaults are the best rule of the replay (delta 7,
+        // acceleration 3, mean30 off at 0); the old gate is delta 10, mean30 4, acceleration 0.
+        fields(
+            AimiSettingsSectionId.BoostFclTest, AimiSettingsContentId.CardBoostInAimi, AimiSettingsLevel.ADVANCED,
+            StringKey.OApsAIMIAutoMealPrebolusMode, DoubleKey.OApsAIMIAutoMealMinBg,
+            DoubleKey.OApsAIMIGateDelta, DoubleKey.OApsAIMIGateAccel,
+            DoubleKey.OApsAIMIGateAltDelta, DoubleKey.OApsAIMIGateAltAccel,
+            DoubleKey.OApsAIMIAutoMealFirstPrebolus, DoubleKey.OApsAIMIAutoMealSecondPrebolus,
+            DoubleKey.OApsAIMIAutoMealSecondMinRise, DoubleKey.OApsAIMIAutoMealSecondMinDelta,
+            IntKey.OApsAIMIAutoMealSecondToMin, IntKey.OApsAIMIAutoMealLgsBlockMin,
+        ),
+        // The limits for a rise without a meal: the dose (short-rise limit), the insulin on board, the temp basal and the recovery guard (a rise after a near low).
+        // They share the fast-rise gate of the Auto meal page and are lifted by a declared meal.
+        fields(
+            AimiSettingsSectionId.BoostLimits, AimiSettingsContentId.CardBoostInAimi, AimiSettingsLevel.ADVANCED,
+            StringKey.OApsAIMIRiseReferenceCapMode, DoubleKey.OApsAIMIRiseCapReleaseBg,
+            StringKey.OApsAIMIIobCeilingMode, DoubleKey.OApsAIMIIobCeilingReleaseBg,
+            StringKey.OApsAIMIBasalLimitMode,
+            StringKey.OApsAIMIRecoveryGuardMode, DoubleKey.OApsAIMIRecoveryGuardLowBg, DoubleKey.OApsAIMIRecoveryGuardReleaseBg,
+            StringKey.OApsAIMIRiseScaleMode, DoubleKey.OApsAIMIRiseScaleLowDelta, DoubleKey.OApsAIMIRiseScaleHighDelta, DoubleKey.OApsAIMIRiseScaleMinFactor,
+            DoubleKey.OApsAIMIRiseScaleRampStart, DoubleKey.OApsAIMIRiseScaleEndBg,
+        ),
+        fields(
+            AimiSettingsSectionId.BoostNight, AimiSettingsContentId.CardBoostInAimi, AimiSettingsLevel.ADVANCED,
+            StringKey.OApsAIMIAutodriveNightMode, DoubleKey.OApsAIMIAutodriveNightReleaseBg,
+            StringKey.OApsAIMINightSmbLockMode, DoubleKey.OApsAIMINightSmbLockOffset,
+            StringKey.OApsAIMINightSmbLockStart, StringKey.OApsAIMINightSmbLockEnd,
+            StringKey.OApsAIMILiveSleepMode, StringKey.OApsAIMISleepWindowStart, IntKey.OApsAIMISleepLieInMin, IntKey.OApsAIMISleepAwakeHrPercent, IntKey.OApsAIMISleepWakeSteps,
+            DoubleKey.OApsAIMISleepNeedHours, StringKey.OApsAIMISleepNightSource,
         ),
         // The two weights of the glucose delta. The Autodrive BG and deviation keys are not here:
         // nothing read them, step S3 deleted them.

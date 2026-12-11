@@ -1,5 +1,8 @@
 package app.aaps.plugins.aps.openAPSAIMI.physio
 
+import app.aaps.core.keys.StringNonKey
+import app.aaps.core.keys.StringKey
+import app.aaps.core.keys.DoubleKey
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.keys.BooleanKey
@@ -238,7 +241,16 @@ class PhysioPipeline @Inject constructor(
 
             // Step 4: Analyze context
             val t2 = aimiWallClockMs()
-            var context = contextEngine.analyze(features, baseline)
+            // The night length the sleep rules judge: the setting's need and, if switched on, the sleep detector's
+            // longer night. The baseline above keeps the health store's own figure.
+            val sleepNeed = preferences.get(DoubleKey.OApsAIMISleepNeedHours)
+            val night = SleepNightLog.resolve(
+                mode = SleepNightLog.Mode.fromKey(preferences.get(StringKey.OApsAIMISleepNightSource)),
+                measuredHours = features.sleepDurationHours,
+                detectorHours = SleepNightLog.detectorHours(preferences.get(StringNonKey.AimiSleepDetectorSpans), aimiWallClockMs()),
+                needHours = sleepNeed,
+            )
+            var context = contextEngine.analyze(features.copy(sleepDurationHours = night.usedHours), baseline, sleepNeed)
             analyzeMs = aimiWallClockMs() - t2
 
             // 🤖 Step 4b: Cognitive Analysis (LLM - Optional)

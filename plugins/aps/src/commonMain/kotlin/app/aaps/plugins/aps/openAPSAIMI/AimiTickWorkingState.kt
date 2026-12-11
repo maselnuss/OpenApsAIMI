@@ -65,6 +65,19 @@ internal class AimiTickWorkingState {
     var mlSteps: AimiRecentSteps? = null
     var lastPostHypoDeliveryAuthority: PostHypoDeliveryAuthority.Decision =
         PostHypoDeliveryAuthority.INACTIVE
+    /**
+     * The post-hypo authority the previous tick ended with. The legacy meal modes (and the automatic meal
+     * prebolus) run before this tick works its own authority out, so they read this one: a rise after a low
+     * must not read as a meal there. Taken over in [takeCarryOverFrom].
+     */
+    var previousTickPostHypoAuthority: PostHypoDeliveryAuthority.Decision =
+        PostHypoDeliveryAuthority.INACTIVE
+    /**
+     * Wall-clock time of the last tick in which the low-glucose protection (`SafetyLGS_T1` or `SafetyLGS_T2`) acted, 0 when
+     * none since the app started. The automatic meal prebolus reads it: a rise right after the protection acted is a
+     * recovery from a low, not a meal. Taken over in [takeCarryOverFrom]; only in memory.
+     */
+    var lastLgsAtMs: Long = 0L
     var mealModeSmbReason: String? = null
     var consoleError = mutableListOf<String>()
     var consoleLog = mutableListOf<String>()
@@ -341,6 +354,12 @@ internal class AimiTickWorkingState {
  *   so the two differ on the first tick of an hour (and on the first tick after a start). That is a
  *   deliberate deviation: the real hour is the intent.
  *
+ * - [AimiTickWorkingState.previousTickPostHypoAuthority]: the legacy meal modes and the automatic meal
+ *   prebolus run before the tick works its own post-hypo authority out; they read the last tick's.
+ *
+ * - [AimiTickWorkingState.lastLgsAtMs]: a time stamp, not a verdict: the automatic meal prebolus counts the minutes
+ *   since the low-glucose protection last acted.
+ *
  * Everything else stays tick-local on purpose. dev_OAPSAIMI also never reset these, but they are
  * stale values, not memory, so they are not copied:
  * - `cob`: kept a value until the app restarted.
@@ -355,6 +374,8 @@ internal fun AimiTickWorkingState.takeCarryOverFrom(previous: AimiTickWorkingSta
     basalaimi = previous.basalaimi
     lastPatientState = previous.lastPatientState
     lastPatientModeDecision = previous.lastPatientModeDecision
+    previousTickPostHypoAuthority = previous.lastPostHypoDeliveryAuthority
+    lastLgsAtMs = previous.lastLgsAtMs
     mealTime = previous.mealTime
     snackTime = previous.snackTime
     hourOfDay = hourNow

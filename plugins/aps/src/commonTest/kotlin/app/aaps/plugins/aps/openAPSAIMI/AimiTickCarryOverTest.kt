@@ -1,6 +1,7 @@
 package app.aaps.plugins.aps.openAPSAIMI
 
 import app.aaps.plugins.aps.openAPSAIMI.math.AimiTickPolicyMath
+import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoDeliveryAuthority
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -120,5 +121,36 @@ class AimiTickCarryOverTest {
         assertTrue(AimiTickPolicyMath.isMealContextActive(manualMealMode = true, fclNote = false, mealCobG = 0.0))
         assertTrue(AimiTickPolicyMath.isMealContextActive(manualMealMode = false, fclNote = false, mealCobG = 5.1))
         assertFalse(AimiTickPolicyMath.isMealContextActive(manualMealMode = false, fclNote = false, mealCobG = 5.0))
+    }
+
+    @Test
+    fun `the post-hypo authority the last tick ended with reaches the meal modes of this tick`() {
+        val guard = PostHypoDeliveryAuthority.Decision(
+            active = true,
+            forceMealInterpretationSuppressed = true,
+            suppressMealDelivery = true,
+            maxSmbU = 0.0,
+            reasonTag = "rebound_guard_post_hypo_arbitration",
+        )
+        val previous = AimiTickWorkingState().apply { lastPostHypoDeliveryAuthority = guard }
+        val next = AimiTickWorkingState()
+        next.takeCarryOverFrom(previous, hourNow = 8)
+
+        assertEquals(guard, next.previousTickPostHypoAuthority)
+        // This tick's own authority starts inactive: it is worked out later in the tick.
+        assertFalse(next.lastPostHypoDeliveryAuthority.active)
+    }
+
+    @Test
+    fun `the time the low-glucose protection last acted reaches the next tick`() {
+        val previous = AimiTickWorkingState().apply { lastLgsAtMs = 1_700_000_000_000L }
+        val next = AimiTickWorkingState()
+        next.takeCarryOverFrom(previous, hourNow = 8)
+
+        assertEquals(1_700_000_000_000L, next.lastLgsAtMs)
+        // A first tick, or one after an app start, has no such time.
+        val first = AimiTickWorkingState()
+        first.takeCarryOverFrom(AimiTickWorkingState(), hourNow = 8)
+        assertEquals(0L, first.lastLgsAtMs)
     }
 }

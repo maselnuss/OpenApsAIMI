@@ -44,11 +44,13 @@ internal object MorningRestingHeartRate {
  * This does not switch the pattern off for every short night: it also fires on `poorSleepDetected`,
  * which is a night under 5.5 h, a low efficiency or quality score, high fragmentation or a low sleep
  * z-score. Those inputs are unchanged here.
+ *
+ * The need is a setting (default [HOURS]); the sleep debt and the poor-sleep duration rule both read it.
  */
 internal object PhysioSleepNeed {
 
     const val HOURS = 5.5
 
     /** Minutes of sleep missing against [HOURS]; never negative. */
-    fun debtMinutes(durationHours: Double): Int = ((HOURS - durationHours) * 60).toInt().coerceAtLeast(0)
+    fun debtMinutes(durationHours: Double, needHours: Double = HOURS): Int = ((needHours - durationHours) * 60).toInt().coerceAtLeast(0)
 }
