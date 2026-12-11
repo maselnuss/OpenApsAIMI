@@ -19,6 +19,7 @@ internal enum class AimiFeatureCardId(val screenKey: String) {
     PkpdLearning("aimi_card_pkpd"),
     Physio("aimi_card_physio"),
     Autodrive("aimi_card_autodrive"),
+    BoostInAimi("aimi_card_boost"),
     SafetyAlarms("aimi_card_sos"),
 }
 

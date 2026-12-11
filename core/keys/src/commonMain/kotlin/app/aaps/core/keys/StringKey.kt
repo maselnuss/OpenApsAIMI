@@ -310,6 +310,10 @@ enum class StringKey(
     OApsAIMIThyroidMode("key_aimi_thyroid_mode", "MANUAL", preferenceType = PreferenceType.LIST, title = KeysStrings.pref_title_oaps_aimi_thyroid_mode),
     OApsAIMIThyroidManualStatus("key_aimi_thyroid_manual_status", "EUTHYROID", preferenceType = PreferenceType.LIST, title = KeysStrings.pref_title_oaps_aimi_thyroid_manual_status),
     OApsAIMIThyroidTreatmentPhase("key_aimi_thyroid_treatment_phase", "NONE", preferenceType = PreferenceType.LIST, title = KeysStrings.pref_title_oaps_aimi_thyroid_treatment_phase),
+    OApsAIMIRecoveryGuardMode("key_aimi_recovery_guard_mode", "OBSERVE", preferenceType = PreferenceType.LIST, title = KeysStrings.pref_title_aimi_recovery_guard_mode, summary = KeysStrings.pref_summary_aimi_recovery_guard_mode),
+    /** Automatic meal prebolus from a fast rise: OFF, OBSERVE (log only) or ACTIVE. See `AutoMealPrebolus`. */
+    OApsAIMIAutoMealPrebolusMode("key_aimi_auto_meal_prebolus_mode", "OBSERVE", preferenceType = PreferenceType.LIST, title = KeysStrings.pref_title_aimi_auto_meal_prebolus_mode, summary = KeysStrings.pref_summary_aimi_auto_meal_prebolus_mode),
+    OApsAIMIRiseScaleMode("key_aimi_rise_scale_mode", "OBSERVE", preferenceType = PreferenceType.LIST, title = KeysStrings.pref_title_aimi_rise_scale_mode, summary = KeysStrings.pref_summary_aimi_rise_scale_mode),
     OApsAIMIThyroidGuardLevel("key_aimi_thyroid_guard_level", "HIGH", preferenceType = PreferenceType.LIST, title = KeysStrings.pref_title_oaps_aimi_thyroid_guard_level),
     // Emergency SOS (Hypo) — SMS-only advanced manager
     AimiEmergencySosPhone(

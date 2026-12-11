@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.physio
 
+import app.aaps.core.keys.DoubleKey
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 
 import app.aaps.core.data.model.HR
@@ -232,10 +233,11 @@ class HealthContextRepository @Inject constructor(
             else -> 60
         }
 
-        // Sleep Debt: minutes under the sleep need of [PhysioSleepNeed.HOURS] (5.5 h, the poor-sleep figure).
+        // Sleep Debt: minutes under the sleep need (setting, default [PhysioSleepNeed.HOURS]).
+        val sleepNeed = preferences.get(DoubleKey.OApsAIMISleepNeedHours)
         val sleepDebt = when {
             sleepData != null && sleepData.hasValidData() ->
-                PhysioSleepNeed.debtMinutes(sleepData.durationHours)
+                PhysioSleepNeed.debtMinutes(sleepData.durationHours, sleepNeed)
             sleepWarmup -> lastSnapshot.sleepDebtMinutes
             else -> 0
         }

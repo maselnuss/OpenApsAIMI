@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.physio
 
+import app.aaps.core.keys.DoubleKey
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.keys.BooleanKey
@@ -238,7 +239,9 @@ class PhysioPipeline @Inject constructor(
 
             // Step 4: Analyze context
             val t2 = aimiWallClockMs()
-            var context = contextEngine.analyze(features, baseline)
+            // The sleep need of the setting (default [PhysioSleepNeed.HOURS]) judges whether last night was short.
+            val sleepNeed = preferences.get(DoubleKey.OApsAIMISleepNeedHours)
+            var context = contextEngine.analyze(features, baseline, sleepNeed)
             analyzeMs = aimiWallClockMs() - t2
 
             // 🤖 Step 4b: Cognitive Analysis (LLM - Optional)

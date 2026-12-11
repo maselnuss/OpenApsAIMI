@@ -39,6 +39,7 @@ internal enum class AimiSettingsContentId {
     CardPhysio,
     CardAutodrive,
     CardSafetyAlarms,
+    CardBoostInAimi,
 
     /** Pages inside a card. */
     PreferencesManualModes,
@@ -153,6 +154,9 @@ internal enum class AimiSettingsSectionId {
     AutodriveMaxBasal,
     AutodriveGestures,
     AutodrivePrebolusVariables,
+    BoostFclTest,
+    BoostLimits,
+    BoostNight,
     SosEnable,
     SosThresholds,
     SosContacts,
@@ -242,6 +246,7 @@ internal object AimiSettingsScreens {
         AimiSettingsContentId.CardPhysio,
         AimiSettingsContentId.CardAutodrive,
         AimiSettingsContentId.CardSafetyAlarms,
+        AimiSettingsContentId.CardBoostInAimi,
         AimiSettingsContentId.PreferencesManualModes,
         AimiSettingsContentId.PreferencesNightGrowth,
         AimiSettingsContentId.PreferencesThyroid,
@@ -619,6 +624,29 @@ internal object AimiSettingsScreens {
             BooleanKey.OApsAIMIMealConfirmedEarlyRelease,
             DoubleKey.OApsAIMIMpcInsulinUPerKgPerStep, BooleanKey.OApsAIMIRiseCeilingGuard,
             DoubleKey.OApsAIMIautodrivesmallPrebolus, DoubleKey.OApsAIMIautodrivePrebolus,
+        ),
+        // Everything this fork adds on top of AIMI, in three sub pages of the "Rise & recovery" card: the Auto meal page (the meal prebolus switch, the
+        // fast-rise gate, the doses), the safety limits and night and sleep. The gate defaults are the best rule of the replay (delta 7,
+        // acceleration 3, mean30 off at 0); the old gate is delta 10, mean30 4, acceleration 0.
+        fields(
+            AimiSettingsSectionId.BoostFclTest, AimiSettingsContentId.CardBoostInAimi, AimiSettingsLevel.ADVANCED,
+            StringKey.OApsAIMIAutoMealPrebolusMode, DoubleKey.OApsAIMIAutoMealMinBg,
+            DoubleKey.OApsAIMIGateDelta, DoubleKey.OApsAIMIGateAccel,
+            DoubleKey.OApsAIMIGateAltDelta, DoubleKey.OApsAIMIGateAltAccel,
+            DoubleKey.OApsAIMIAutoMealFirstPrebolus, DoubleKey.OApsAIMIAutoMealSecondPrebolus,
+            DoubleKey.OApsAIMIAutoMealSecondMinRise, DoubleKey.OApsAIMIAutoMealSecondMinDelta,
+            IntKey.OApsAIMIAutoMealSecondToMin, IntKey.OApsAIMIAutoMealLgsBlockMin,
+        ),
+        // The recovery guard (a rise after a near low) and the rise scale. They share the fast-rise gate of the Auto meal page.
+        fields(
+            AimiSettingsSectionId.BoostLimits, AimiSettingsContentId.CardBoostInAimi, AimiSettingsLevel.ADVANCED,
+            StringKey.OApsAIMIRecoveryGuardMode, DoubleKey.OApsAIMIRecoveryGuardLowBg, DoubleKey.OApsAIMIRecoveryGuardReleaseBg,
+            StringKey.OApsAIMIRiseScaleMode, DoubleKey.OApsAIMIRiseScaleLowDelta, DoubleKey.OApsAIMIRiseScaleHighDelta, DoubleKey.OApsAIMIRiseScaleMinFactor,
+            DoubleKey.OApsAIMIRiseScaleRampStart, DoubleKey.OApsAIMIRiseScaleEndBg,
+        ),
+        fields(
+            AimiSettingsSectionId.BoostNight, AimiSettingsContentId.CardBoostInAimi, AimiSettingsLevel.ADVANCED,
+            DoubleKey.OApsAIMISleepNeedHours,
         ),
         // The two weights of the glucose delta. The Autodrive BG and deviation keys are not here:
         // nothing read them, step S3 deleted them.

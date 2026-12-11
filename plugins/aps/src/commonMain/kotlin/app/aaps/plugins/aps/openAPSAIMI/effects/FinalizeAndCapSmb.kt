@@ -4,7 +4,9 @@ import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
+import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.TimestampedBgSample
 import app.aaps.plugins.aps.openAPSAIMI.activity.EffortActivityBelief
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorVerdictCache
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
@@ -35,7 +37,10 @@ import app.aaps.plugins.aps.openAPSAIMI.recursive.RbtResolutionBridge
 import app.aaps.plugins.aps.openAPSAIMI.release.HyperTrajectoryHypoCredibility
 import app.aaps.plugins.aps.openAPSAIMI.safety.AimiSmbFinalizeMath
 import app.aaps.plugins.aps.openAPSAIMI.safety.InsulinStackingStance
+import app.aaps.plugins.aps.openAPSAIMI.safety.AimiFeatureMode
+import app.aaps.plugins.aps.openAPSAIMI.safety.RecoveryGuard
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoDeliveryAuthority
+import app.aaps.plugins.aps.openAPSAIMI.safety.RiseGate
 import app.aaps.plugins.aps.openAPSAIMI.safety.SafetyNet
 import app.aaps.plugins.aps.openAPSAIMI.safety.signalEventualDrop
 import app.aaps.plugins.aps.openAPSAIMI.safety.signalMinPredDrop
@@ -277,6 +282,8 @@ internal fun decideFinalizeAndCapSmb(
     restoreGuards: AimiFinalizeRestoreGuards,
     smbAction: AimiSmbActionType,
     format2f: (Float) -> String,
+    /** Bucketed glucose of the last 65 minutes, newest first; for [RecoveryGuard]. */
+    recentBgSamples: List<TimestampedBgSample> = emptyList(),
 ): FinalizeSmbSideEffects? {
     if (postHypo.active && postHypo.suppressMealDelivery && !isExplicitUserAction) {
         consoleLog.add(PostHypoDeliveryAuthority.formatLogLine(postHypo))
@@ -507,7 +514,29 @@ internal fun decideFinalizeAndCapSmb(
         withheldU = out.riseCeilingWithheldU,
     )
     val proposedFloat = out.effectiveProposed.toFloat()
-    val finalUnits = out.finalUnits
+    val gateForRecovery = RiseGate.gateFromSettings(
+        preferences.get(DoubleKey.OApsAIMIGateDelta), preferences.get(DoubleKey.OApsAIMIGateAccel),
+        preferences.get(DoubleKey.OApsAIMIGateAltDelta), preferences.get(DoubleKey.OApsAIMIGateAltAccel),
+    )
+    // A rise right after a near low (a sip of cola, glucose tablets) gets no bolus; a fast rise and a declared meal lift it.
+    val recovery = RecoveryGuard.evaluate(
+        mode = AimiFeatureMode.fromKey(preferences.get(StringKey.OApsAIMIRecoveryGuardMode)),
+        bg = bg,
+        samples = recentBgSamples,
+        mealDeclared = isExplicitUserAction || mealModeCondition || restoreGuards.declaredMealWindowActive() || mealFlags.anyManualMeal(),
+        lowMgdl = preferences.get(DoubleKey.OApsAIMIRecoveryGuardLowBg),
+        releaseBg = preferences.get(DoubleKey.OApsAIMIRecoveryGuardReleaseBg),
+        gate = gateForRecovery,
+    )
+    val finalUnits = recovery.limitSmb(out.finalUnits)
+    if (recovery.mode != AimiFeatureMode.OFF && out.finalUnits > 0.0 && recovery.applies) {
+        val f = recovery.features
+        consoleLog.add(
+            "RECOVERY_GUARD: mode=${recovery.mode} applies=${recovery.applies} why=${recovery.reason} dose=${format2f(out.finalUnits.toFloat())} " +
+                "withheld=${format2f(recovery.withheldSmb(out.finalUnits).toFloat())} min60=${recovery.minBgMgdl?.let { format2f(it.toFloat()) }} " +
+                "bg=${format2f(bg.toFloat())} d=${f?.delta?.let { format2f(it.toFloat()) }} acc=${f?.accel?.let { format2f(it.toFloat()) }}",
+        )
+    }
     val safeCap = out.safeCap
     val gatedUnits = out.gatedAfterStacking
     val trace = bindingDraft.current().copy(
@@ -572,7 +601,14 @@ internal fun decideFinalizeAndCapSmb(
                 draft
             }
         }
-        .appendStage("TERMINAL_PROTECTIONS", out.afterRestoreGuards, finalUnits, phase = "FINALIZE", kind = "GUARD")
+        .appendStage("TERMINAL_PROTECTIONS", out.afterRestoreGuards, out.finalUnits, phase = "FINALIZE", kind = "GUARD")
+        .let { draft ->
+            if (finalUnits < out.finalUnits - SmbBindingTrace.REDUCTION_TOLERANCE_U) {
+                draft.appendStage("RECOVERY_GUARD", out.finalUnits, finalUnits, phase = "FINALIZE", kind = "CAP")
+            } else {
+                draft
+            }
+        }
 
     if (finalUnits > 0) {
         latch.markDelivered(clock.nowMs())

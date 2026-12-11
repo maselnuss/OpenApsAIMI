@@ -278,6 +278,9 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPkpdSoftFloorWrite
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideRecordPkpdSoftFloor
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiContextModuleCalls
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPhysioLatentCalls
+import app.aaps.plugins.aps.openAPSAIMI.safety.AimiFeatureMode
+import app.aaps.plugins.aps.openAPSAIMI.safety.RecoveryGuard
+import app.aaps.plugins.aps.openAPSAIMI.safety.RiseGate
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoThreshold
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiAdvancedPredictionCalls
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideApplyAdvancedPredictions
@@ -4246,6 +4249,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         pkpdRuntime: PkPdRuntime?,
     ): AutodriveV3BranchResult {
         val state = AutodriveV3TickState(
+            recentBgSamples = { bucketedGlucoseSinceMinutes(65) },
             mealTime = work.mealTime,
             bfastTime = bfastTime,
             lunchTime = lunchTime,
@@ -11292,6 +11296,36 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             declaredMealActive = declaredMealWindowActive(),
         )
         work.lastStackTerminalVerdict = stackTerminal
+        // A rise right after a near low gets the profile basal, as it gets no bolus (FinalizeAndCapSmb). Lowers only.
+        val recoveryMode = AimiFeatureMode.fromKey(preferences.get(StringKey.OApsAIMIRecoveryGuardMode))
+        if (recoveryMode != AimiFeatureMode.OFF) {
+            val recovery = RecoveryGuard.evaluate(
+                mode = recoveryMode,
+                bg = bgNow,
+                samples = bucketedGlucoseSinceMinutes(65),
+                mealDeclared = isMealMode || fclDeclaredThisTick(profile) || declaredMealWindowActive(),
+                lowMgdl = preferences.get(DoubleKey.OApsAIMIRecoveryGuardLowBg),
+                releaseBg = preferences.get(DoubleKey.OApsAIMIRecoveryGuardReleaseBg),
+                gate = RiseGate.gateFromSettings(
+                preferences.get(DoubleKey.OApsAIMIGateDelta), preferences.get(DoubleKey.OApsAIMIGateAccel),
+                preferences.get(DoubleKey.OApsAIMIGateAltDelta), preferences.get(DoubleKey.OApsAIMIGateAltAccel),
+            ),
+            )
+            if (recovery.applies && rate > profile.current_basal) {
+                val f = recovery.features
+                work.consoleLog.add(
+                    "RECOVERY_GUARD[BASAL]: mode=$recoveryMode why=${recovery.reason} rate=${aimiFmt2(rate)} profile=${aimiFmt2(profile.current_basal)} " +
+                        "withheld=${aimiFmt2(recovery.withheldRate(rate, profile.current_basal))} min60=${recovery.minBgMgdl?.let { aimiFmt2(it) }} " +
+                        "bg=${aimiFmt2(bgNow)} d=${f?.delta?.let { aimiFmt2(it) }} acc=${f?.accel?.let { aimiFmt2(it) }}",
+                )
+            }
+            val recoveredRate = recovery.limitRate(rate, profile.current_basal)
+            if (recoveredRate < rate) {
+                rT.reason.append(" [RECOVERY_GUARD ${aimiFmt2(rate)}→${aimiFmt2(recoveredRate)}U/h]")
+                rate = recoveredRate
+            }
+        }
+
         // 🏃 The activity ceiling, last of all: everything that can raise the rate (the dynamic multiplier,
         // the PKPD boost, AdaptiveBasal, the endocrine amp, the coffee floor) has run. Placed only at the
         // merge point, it was a ceiling before a multiplier and bounded nothing. Lowers only.
@@ -11789,6 +11823,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             },
             smbAction = legacySmbAction,
             format2f = { app.aaps.core.data.format.NumberFormat.withDecimalsHalfUp(6).format(it.toDouble(), '.') },
+            recentBgSamples = bucketedGlucoseSinceMinutes(65),
         ) ?: return
         work.lastDecisionSource = side.decisionSource
         work.lastSmbProposed = side.smbProposed
@@ -13392,9 +13427,13 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             recentLowThresholdMgdl = PostHypoThreshold.mgdl(CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL, work.pregnancyApplied),
             postHypo = work.lastPostHypoDeliveryAuthority,
             previousTerminal = previousTickDoseTerminal,
+            previousPostHypo = work.previousTickPostHypoAuthority,
+            lastLgsAtMs = work.lastLgsAtMs,
             lastBolusSmbUnit = work.lastBolusSMBUnit,
             lastSmbCapped = work.lastSmbCapped,
             lastSmbFinal = work.lastSmbFinal,
+            recentBgSamples = bucketedGlucoseSinceMinutes(65),
+            asleep = work.sleepTime,
         )
         val result = decideLegacyMealModes(
             profile = profile,
@@ -15681,6 +15720,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         )
         resolution.consoleLines.forEach { work.consoleLog.add(it) }
         work.lastSafetySource = resolution.lastSafetySource
+        if (resolution.lastSafetySource == "SafetyLGS_T1" || resolution.lastSafetySource == "SafetyLGS_T2") {
+            work.lastLgsAtMs = dateUtil.now()
+        }
         return resolution
     }
 

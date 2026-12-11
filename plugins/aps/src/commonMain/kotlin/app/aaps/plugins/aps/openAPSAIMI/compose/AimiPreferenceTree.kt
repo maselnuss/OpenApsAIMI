@@ -417,6 +417,7 @@ internal class AimiPreferenceTree(
                     },
                 ),
                 autodriveCard(),
+                boostInAimiCard(),
                 sosCard(platform(AimiPlatformPreferenceSlot.SOS_PERMISSIONS)),
             )
         }
@@ -472,6 +473,19 @@ internal class AimiPreferenceTree(
                 ),
             )
         }
+
+        /** Everything added in this fork on top of AIMI, on one page: auto meal (fast-rise gate, meal prebolus), recovery guard and rise scale, sleep need. */
+        private fun boostInAimiCard(): AimiFeatureCard = AimiFeatureCard(
+            id = AimiFeatureCardId.BoostInAimi,
+            title = ApsStrings.aimi_card_boost_title,
+            sentence = ApsStrings.aimi_card_boost_sentence,
+            master = null,
+            items = listOf(
+                PreferenceSubScreenDef(key = "aimi_boost_fcl_test", title = ApsStrings.aimi_boost_fcl_test_title, items = shown(AimiSettingsSectionId.BoostFclTest)),
+                PreferenceSubScreenDef(key = "aimi_boost_limits", title = ApsStrings.aimi_boost_limits_title, items = shown(AimiSettingsSectionId.BoostLimits)),
+                PreferenceSubScreenDef(key = "aimi_boost_night", title = ApsStrings.aimi_boost_night_title, items = shown(AimiSettingsSectionId.BoostNight)),
+            ),
+        )
 
         private fun sosCard(permissions: PreferenceItem?): AimiFeatureCard {
             val dependentRows = shown(AimiSettingsSectionId.SosThresholds, AimiSettingsSectionId.SosContacts) + listOfNotNull(permissions)
@@ -578,6 +592,27 @@ internal class AimiPreferenceTree(
                     "TITRATION" to ApsStrings.aimi_thyroid_phase_titration,
                     "STABLE" to ApsStrings.aimi_thyroid_phase_stable,
                     "DE_ESCALATION" to ApsStrings.aimi_thyroid_phase_de_escalation,
+                ),
+            )
+            StringKey.OApsAIMIAutoMealPrebolusMode -> StringKey.OApsAIMIAutoMealPrebolusMode.withEntries(
+                mapOf(
+                    "OFF" to ApsStrings.aimi_auto_meal_prebolus_off,
+                    "OBSERVE" to ApsStrings.aimi_auto_meal_prebolus_observe,
+                    "ACTIVE" to ApsStrings.aimi_auto_meal_prebolus_active,
+                ),
+            )
+            StringKey.OApsAIMIRecoveryGuardMode -> StringKey.OApsAIMIRecoveryGuardMode.withEntries(
+                mapOf(
+                    "OFF" to ApsStrings.aimi_recovery_guard_off,
+                    "OBSERVE" to ApsStrings.aimi_recovery_guard_observe,
+                    "ACTIVE" to ApsStrings.aimi_recovery_guard_active,
+                ),
+            )
+            StringKey.OApsAIMIRiseScaleMode -> StringKey.OApsAIMIRiseScaleMode.withEntries(
+                mapOf(
+                    "OFF" to ApsStrings.aimi_rise_scale_off,
+                    "OBSERVE" to ApsStrings.aimi_rise_scale_observe,
+                    "ACTIVE" to ApsStrings.aimi_rise_scale_active,
                 ),
             )
             StringKey.OApsAIMIThyroidGuardLevel -> StringKey.OApsAIMIThyroidGuardLevel.withEntries(

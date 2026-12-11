@@ -646,6 +646,8 @@ enum class IntKey(
     OApsAIMISnackinterval("key_oaps_aimi_snack_interval", 3, 1, 20, defaultedBySM = true, title = KeysStrings.pref_title_oaps_aimi_snackinterval),
     OApsAIMIBFinterval("key_oaps_aimi_BF_interval", 3, 1, 20, defaultedBySM = true, title = KeysStrings.pref_title_oaps_aimi_b_finterval),
     OApsAIMISleepinterval("key_oaps_aimi_sleep_interval", 3, 1, 20, defaultedBySM = true, title = KeysStrings.pref_title_oaps_aimi_sleepinterval),
+    OApsAIMIAutoMealSecondToMin("key_aimi_auto_meal_second_to_min", 30, 15, 45, title = KeysStrings.pref_title_aimi_auto_meal_second_to_min),
+    OApsAIMIAutoMealLgsBlockMin("key_aimi_auto_meal_lgs_block_min", 20, 0, 90, title = KeysStrings.pref_title_aimi_auto_meal_lgs_block_min),
     //OApsAIMIautodriveISF("key_oaps_aimi_autodriveISF",5,1,500),
     OApsAIMIWCycleAvgLength("key_wcycle_avg_length", 28, 20, 90, title = KeysStrings.pref_title_oaps_aimi_w_cycle_avg_length),
     OApsAIMINightGrowthAgeYears("key_oaps_aimi_ngr_age_years", 14, 1, 25, title = KeysStrings.pref_title_oaps_aimi_night_growth_age_years),
