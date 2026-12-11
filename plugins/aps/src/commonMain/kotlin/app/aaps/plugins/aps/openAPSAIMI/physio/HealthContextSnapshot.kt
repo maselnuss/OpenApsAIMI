@@ -75,6 +75,8 @@ data class HealthContextSnapshot(
     
     // 😴 Sleep & Recovery
     val sleepDebtMinutes: Int = 0, // Calculated debt vs Baseline
+    /** The `SLEEP_NIGHT:` log line behind [sleepDebtMinutes], empty when there is nothing to say. */
+    val sleepNightLog: String = "",
     val sleepEfficiency: Double = 1.0, // 0.0-1.0
     /** Health Connect session active at snapshot time. */
     val hcSleepSessionActive: Boolean = false,

@@ -1,5 +1,7 @@
 package app.aaps.plugins.aps.openAPSAIMI
 
+import app.aaps.plugins.aps.openAPSAIMI.physio.SleepNightLog
+import app.aaps.core.keys.StringNonKey
 import androidx.collection.LongSparseArray
 import app.aaps.core.data.model.BS
 import app.aaps.core.data.model.SourceSensor
@@ -280,6 +282,11 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPkpdSoftFloorWrite
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideRecordPkpdSoftFloor
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiContextModuleCalls
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPhysioLatentCalls
+import app.aaps.plugins.aps.openAPSAIMI.safety.AutodriveNightLimit
+import app.aaps.plugins.aps.openAPSAIMI.safety.BasalCorrectionLimit
+import app.aaps.plugins.aps.openAPSAIMI.safety.IobCorrectionCeiling
+import app.aaps.plugins.aps.openAPSAIMI.safety.RecoveryGuard
+import app.aaps.plugins.aps.openAPSAIMI.safety.RiseReferenceCap
 import app.aaps.plugins.aps.openAPSAIMI.safety.TrajBridgeSurvival
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoThreshold
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiAdvancedPredictionCalls
@@ -526,6 +533,7 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioLatentState
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioLatentStateBuilder
 import app.aaps.plugins.aps.openAPSAIMI.physio.SleepLiveDetector
 import app.aaps.plugins.aps.openAPSAIMI.learning.AimiReactivityInput
+import app.aaps.plugins.aps.openAPSAIMI.physio.SleepWindowDetector
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalAdaptiveMultiplier
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalNeuralLearner
 import app.aaps.plugins.aps.openAPSAIMI.physio.CircadianMealProfileStore
@@ -538,6 +546,7 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.pattern.PhysiologicalPatternExpor
 import app.aaps.plugins.aps.openAPSAIMI.physio.pattern.PhysiologicalPatternInputBuilder
 import app.aaps.plugins.aps.openAPSAIMI.physio.pattern.PhysiologicalPatternSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.safety.EffectiveIobReleaseAuthority
+import app.aaps.plugins.aps.openAPSAIMI.safety.NightSmbLock
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoAggressiveRiseExit
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoDeliveryAuthority
 import app.aaps.plugins.aps.openAPSAIMI.safety.CorrectionAggressionBasalCap
@@ -3860,7 +3869,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         if (htrPrefs.masterEnabled) {
             updateHyperDwellAboveHighBgClock(tickMsOrWallClock())
         }
-        val isNight = work.hourOfDay >= 23 || work.hourOfDay < 6
+        val isNight = autodriveNightLimit(bg).active
         val physioOut = work.lastPhysiologicalPhaseOutput
         val mealOut = work.lastMealAbsorptionOutput
         val effectiveRisk = if (physioOut != null && mealOut != null) {
@@ -4261,6 +4270,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         pkpdRuntime: PkPdRuntime?,
     ): AutodriveV3BranchResult {
         val state = AutodriveV3TickState(
+            nightLimit = { autodriveNightLimit(bg) },
+            recentBgSamples = { bucketedGlucoseSinceMinutes(65) },
             mealTime = work.mealTime,
             bfastTime = bfastTime,
             lunchTime = lunchTime,
@@ -11345,6 +11356,73 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             rT.reason.append(" [STACK_CAP_TERMINAL ${aimiFmt2(stackTerminal.rateInUph)}→${aimiFmt2(stackTerminal.rateOutUph)}U/h]")
             rate = stackTerminal.rateOutUph
         }
+        // The basal side of the insulin on board limit: a rise without a meal gets the profile basal plus what the
+        // glucose still asks for, not a clock-guessed meal ("calm meal and timing") times the multiplier stack
+        // (14.12.2026: 0.55 U/h became 1.1 to 1.9 U/h on a flat 105). Same condition and budget as IobCorrectionCeiling,
+        // after every multiplier. Lowers only; OBSERVE only logs.
+        val basalLimitMode = IobCorrectionCeiling.Mode.fromKey(preferences.get(StringKey.OApsAIMIBasalLimitMode))
+        if (basalLimitMode != IobCorrectionCeiling.Mode.OFF) {
+            val basalLimitCeiling = IobCorrectionCeiling.evaluate(
+                mode = IobCorrectionCeiling.Mode.OBSERVE,
+                bg = bgNow,
+                iob = work.iobNet,
+                samples = bucketedGlucoseSinceMinutes(65),
+                targetBg = targetBg.toDouble(),
+                isf = stackCapIsf() ?: variableSensitivity.toDouble(),
+                mealDeclared = isMealMode || fclDeclaredThisTick(profile) || declaredMealWindowActive(),
+                releaseBg = preferences.get(DoubleKey.OApsAIMIIobCeilingReleaseBg),
+                gate = RiseReferenceCap.gateFromSettings(
+                preferences.get(DoubleKey.OApsAIMIGateDelta), preferences.get(DoubleKey.OApsAIMIGateAccel),
+                preferences.get(DoubleKey.OApsAIMIGateAltDelta), preferences.get(DoubleKey.OApsAIMIGateAltAccel),
+            ),
+            )
+            val basalLimit = BasalCorrectionLimit.evaluate(basalLimitMode, rate, profile.current_basal, basalLimitCeiling)
+            if (rate > profile.current_basal) {
+                val f = basalLimitCeiling.features
+                work.consoleLog.add(
+                    "BASAL_LIMIT: mode=$basalLimitMode applies=${basalLimit.applies} why=${basalLimit.reason} rate=${aimiFmt2(rate)} " +
+                        "cap=${aimiFmt2(basalLimit.capUph)} profile=${aimiFmt2(profile.current_basal)} need=${aimiFmt2(basalLimitCeiling.needU)} " +
+                        "iob=${aimiFmt2(basalLimitCeiling.iobU)} withheld=${aimiFmt2(basalLimit.withheldIfActive(rate))} bg=${aimiFmt2(bgNow)} " +
+                        "d=${f?.delta?.let { aimiFmt2(it) }} acc=${f?.accel?.let { aimiFmt2(it) }}",
+                )
+            }
+            val limitedRate = basalLimit.limit(rate)
+            if (limitedRate < rate) {
+                rT.reason.append(" [BASAL_LIMIT ${aimiFmt2(rate)}→${aimiFmt2(limitedRate)}U/h]")
+                rate = limitedRate
+            }
+        }
+
+        // A rise right after a near low gets the profile basal, as it gets no bolus (FinalizeAndCapSmb). Lowers only.
+        val recoveryMode = IobCorrectionCeiling.Mode.fromKey(preferences.get(StringKey.OApsAIMIRecoveryGuardMode))
+        if (recoveryMode != IobCorrectionCeiling.Mode.OFF) {
+            val recovery = RecoveryGuard.evaluate(
+                mode = recoveryMode,
+                bg = bgNow,
+                samples = bucketedGlucoseSinceMinutes(65),
+                mealDeclared = isMealMode || fclDeclaredThisTick(profile) || declaredMealWindowActive(),
+                lowMgdl = preferences.get(DoubleKey.OApsAIMIRecoveryGuardLowBg),
+                releaseBg = preferences.get(DoubleKey.OApsAIMIRecoveryGuardReleaseBg),
+                gate = RiseReferenceCap.gateFromSettings(
+                preferences.get(DoubleKey.OApsAIMIGateDelta), preferences.get(DoubleKey.OApsAIMIGateAccel),
+                preferences.get(DoubleKey.OApsAIMIGateAltDelta), preferences.get(DoubleKey.OApsAIMIGateAltAccel),
+            ),
+            )
+            if (recovery.applies && rate > profile.current_basal) {
+                val f = recovery.features
+                work.consoleLog.add(
+                    "RECOVERY_GUARD[BASAL]: mode=$recoveryMode why=${recovery.reason} rate=${aimiFmt2(rate)} profile=${aimiFmt2(profile.current_basal)} " +
+                        "withheld=${aimiFmt2(recovery.withheldRate(rate, profile.current_basal))} min60=${recovery.minBgMgdl?.let { aimiFmt2(it) }} " +
+                        "bg=${aimiFmt2(bgNow)} d=${f?.delta?.let { aimiFmt2(it) }} acc=${f?.accel?.let { aimiFmt2(it) }}",
+                )
+            }
+            val recoveredRate = recovery.limitRate(rate, profile.current_basal)
+            if (recoveredRate < rate) {
+                rT.reason.append(" [RECOVERY_GUARD ${aimiFmt2(rate)}→${aimiFmt2(recoveredRate)}U/h]")
+                rate = recoveredRate
+            }
+        }
+
         // 🏃 The activity ceiling, last of all: everything that can raise the rate (the dynamic multiplier,
         // the PKPD boost, AdaptiveBasal, the endocrine amp, the coffee floor) has run. Placed only at the
         // merge point, it was a ceiling before a multiplier and bounded nothing. Lowers only.
@@ -11829,6 +11907,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             },
             smbAction = legacySmbAction,
             format2f = { app.aaps.core.data.format.NumberFormat.withDecimalsHalfUp(6).format(it.toDouble(), '.') },
+            recentBgSamples = bucketedGlucoseSinceMinutes(65),
+            isfMgdl = variableSensitivity.toDouble(),
+            asleepNow = work.sleepTime || liveAsleepInNight(),
         ) ?: return
         work.lastDecisionSource = side.decisionSource
         work.lastSmbProposed = side.smbProposed
@@ -12420,6 +12501,91 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             ),
         )
     }
+    /** State of [SleepWindowDetector] between ticks (in memory; after an app restart it starts awake). */
+    private var sleepWindowState = SleepWindowDetector.State()
+
+    /** The `SLEEP_WINDOW:` log line of the last [liveAsleepInNight] call. */
+    private var sleepWindowLog: String = ""
+
+    /**
+     * Live sleep from the watch heart rate and steps, with a sleep window, a 10 minute hold and a fallback when the heart
+     * rate is missing ([SleepWindowDetector], a port of the Boost fork sleep detector). It replaces the single-tick
+     * [app.aaps.plugins.aps.openAPSAIMI.physio.SleepLiveDetector] for this use: in the phone log of 04. to 12.12.2026 that one
+     * said "asleep" while sitting still at 10 to 15:40 on 5 of 8 days, and almost never at night (resting heart rate 31 in
+     * the log on 07. to 11.12., heart rate above the threshold, samples missing). The window runs from the earliest start
+     * of sleep to the night end of the night lock, plus the lie-in; the sleep note is not part of it ([sleepForSmb] and the
+     * callers add it) because the note is read back by the live detector.
+     */
+    private fun liveAsleepInNight(): Boolean {
+        val snapshot = work.physio.snapshot
+        val nowMs = aimiWallClockMs()
+        val civil = aimiCivilClock(nowMs)
+        val result = SleepWindowDetector.evaluate(
+            sleepWindowState,
+            SleepWindowDetector.Inputs(
+                nowMs = nowMs,
+                minuteOfDay = civil.hour * 60 + civil.minute,
+                sleepStartMin = NightSmbLock.parseMinutes(
+                    preferences.get(StringKey.OApsAIMISleepWindowStart), SleepWindowDetector.DEFAULT_START
+                ),
+                nightEndMin = NightSmbLock.parseMinutes(
+                    preferences.get(StringKey.OApsAIMINightSmbLockEnd), NightSmbLock.DEFAULT_END
+                ),
+                lieInMin = preferences.get(IntKey.OApsAIMISleepLieInMin),
+                awakeHrPercent = preferences.get(IntKey.OApsAIMISleepAwakeHrPercent),
+                hrNowBpm = snapshot.hrNow,
+                hrMeasuredAtMs = snapshot.hrMeasuredAtMs,
+                restingHrBpm = snapshot.rhrResting,
+                steps15 = snapshot.stepsLast15m,
+                steps60 = snapshot.stepsLast60m,
+                wakeStepsStrong60 = preferences.get(IntKey.OApsAIMISleepWakeSteps),
+            )
+        )
+        sleepWindowState = result.state
+        sleepWindowLog = result.log
+        if (result.asleep) {
+            val spans = preferences.get(StringNonKey.AimiSleepDetectorSpans)
+            preferences.put(StringNonKey.AimiSleepDetectorSpans, SleepNightLog.record(spans, nowMs))
+        }
+        return result.asleep
+    }
+
+    /**
+     * Whether Autodrive runs this tick with its night limits (MPC dose cap, hyper trajectory release off): the clock, as before,
+     * or, in the mode ACTIVE, only while asleep (sleep note or live sleep detection) and outside a confirmed rise; see
+     * [AutodriveNightLimit]. The sleep detection runs unless the mode is OFF. Reads the glucose history of the last 65 minutes.
+     */
+    private fun autodriveNightLimit(bgNow: Double): AutodriveNightLimit.Decision =
+        AutodriveNightLimit.decide(
+            mode = AutodriveNightLimit.Mode.fromKey(preferences.get(StringKey.OApsAIMIAutodriveNightMode)),
+            hourOfDay = work.hourOfDay,
+            bg = bgNow,
+            releaseBg = preferences.get(DoubleKey.OApsAIMIAutodriveNightReleaseBg),
+            features = RiseReferenceCap.features(bucketedGlucoseSinceMinutes(65)),
+            asleep = { work.sleepTime || liveAsleepInNight() },
+        )
+
+    /**
+     * Sleep as the SMB scaling (sleep factor) and the SMB interval see it: the sleep note, or, when the setting
+     * "Watch sleep counts as sleep mode" is on, the live detection ([liveAsleepInNight]).
+     * `work.sleepTime` itself stays the note only, because the live detector reads it back as its therapy source.
+     */
+    private fun sleepForSmb(logObserve: Boolean = false): Boolean {
+        if (logObserve) work.physio.snapshot.sleepNightLog.takeIf { it.isNotEmpty() }?.let { work.consoleLog.add(it) }
+        if (work.sleepTime) {
+            // Still run the detector, so the night it records does not stop at the sleep note.
+            liveAsleepInNight()
+            return true
+        }
+        val live = liveAsleepInNight()
+        if (logObserve) work.consoleLog.add(sleepWindowLog)
+        val mode = preferences.get(StringKey.OApsAIMILiveSleepMode)
+        if (mode == "OFF" || !live) return false
+        if (mode == "ACTIVE") return true
+        if (logObserve) work.consoleLog.add("SLEEP_LIVE: mode=OBSERVE would count as sleep (sleep factor and SMB interval)")
+        return false
+    }
+
     private fun calculateSMBInterval(): Int {
         val out = AimiHypoSmbSafety.smbInterval(
             AimiHypoSmbSafety.SmbIntervalInput(
@@ -12436,7 +12602,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 bfastTime = bfastTime,
                 lunchTime = lunchTime,
                 dinnerTime = dinnerTime,
-                sleepTime = work.sleepTime,
+                sleepTime = sleepForSmb(),
                 highCarbTime = highCarbTime,
                 lowCarbTime = work.lowCarbTime,
                 intervals = AimiHypoSmbSafety.SmbIntervals(
@@ -13276,7 +13442,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 honeymoon = honeymoon, hourOfDay = hourOfDay,
                 mealTime = mealTime, bfastTime = bfastTime, lunchTime = lunchTime,
                 dinnerTime = dinnerTime, highCarbTime = highCarbTime, snackTime = snackTime,
-                sleepTime = work.sleepTime,
+                sleepTime = sleepForSmb(logObserve = true),
                 recentSteps5Minutes = recentSteps5Minutes, recentSteps10Minutes = recentSteps10Minutes ?: 0,
                 recentSteps30Minutes = recentSteps30Minutes ?: 0, recentSteps60Minutes = recentSteps60Minutes ?: 0,
                 recentSteps180Minutes = recentSteps180Minutes ?: 0,
@@ -13430,9 +13596,13 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             hasHypoRecovery = work.lastContextSnapshot?.hasHypoRecovery == true,
             postHypo = work.lastPostHypoDeliveryAuthority,
             previousTerminal = previousTickDoseTerminal,
+            previousPostHypo = work.previousTickPostHypoAuthority,
+            lastLgsAtMs = work.lastLgsAtMs,
             lastBolusSmbUnit = work.lastBolusSMBUnit,
             lastSmbCapped = work.lastSmbCapped,
             lastSmbFinal = work.lastSmbFinal,
+            recentBgSamples = bucketedGlucoseSinceMinutes(65),
+            asleep = work.sleepTime || liveAsleepInNight(),
         )
         val result = decideLegacyMealModes(
             profile = profile,
@@ -15750,6 +15920,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         )
         resolution.consoleLines.forEach { work.consoleLog.add(it) }
         work.lastSafetySource = resolution.lastSafetySource
+        if (resolution.lastSafetySource == "SafetyLGS_T1" || resolution.lastSafetySource == "SafetyLGS_T2") {
+            work.lastLgsAtMs = dateUtil.now()
+        }
         return resolution
     }
 
@@ -15834,7 +16007,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 estimatedSI = (variableSensitivity.toDouble() / 10000.0),
                 patientWeightKg = preferences.get(DoubleKey.OApsAIMIweight),
                 physiologicalStressMask = t3cLatentState.toAttentionMask(),
-                isNight = work.hourOfDay >= 23 || work.hourOfDay < 6,
+                isNight = autodriveNightLimit(ctx.glucoseStatus.glucose).active,
                 hour = work.hourOfDay,
                 steps = snapshot.stepsLast15m,
                 hr = snapshot.hrNow,

@@ -28,7 +28,11 @@ object UndeclaredEvidenceCap {
     const val STRONG_SMB_U = 0.6
     const val HIGH_BG_EXEMPT_MGDL = 180.0
 
-    data class Limits(val basalFactor: Double, val smbCapU: Double) {
+    /**
+     * @param smbScale factor of [RiseSteepnessScale] on the SMB, 1.0 for none. Applied by [scaleSmb] once, at the
+     *   place where the model SMB is capped. Not part of [active]: it is no cap, and it has its own log line.
+     */
+    data class Limits(val basalFactor: Double, val smbCapU: Double, val smbScale: Double = 1.0) {
         val active: Boolean get() = basalFactor.isFinite() || smbCapU.isFinite()
     }
 
@@ -62,4 +66,8 @@ object UndeclaredEvidenceCap {
 
     fun capSmb(requestedU: Double, limits: Limits): Double =
         if (limits.smbCapU.isFinite()) min(requestedU, limits.smbCapU) else requestedU
+
+    /** The SMB after [Limits.smbScale]; never more than [requestedU]. Call before [capSmb], and only once per dose. */
+    fun scaleSmb(requestedU: Double, limits: Limits): Double =
+        if (limits.smbScale in 0.0..1.0) requestedU * limits.smbScale else requestedU
 }

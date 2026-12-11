@@ -6,14 +6,17 @@ import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
+import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorState
 import app.aaps.plugins.aps.openAPSAIMI.AutodriveBasalPolicy
+import app.aaps.plugins.aps.openAPSAIMI.TimestampedBgSample
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.AutodriveEngine
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.models.AutoDriveState
+import app.aaps.plugins.aps.openAPSAIMI.autodrive.safety.RiseSteepnessScale
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.safety.UndeclaredEvidenceCap
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.AimiTickContext
 import app.aaps.plugins.aps.openAPSAIMI.patient.PatientRefreshSource
@@ -23,7 +26,9 @@ import app.aaps.plugins.aps.openAPSAIMI.prediction.minPredictedAcrossCurves
 import app.aaps.plugins.aps.openAPSAIMI.quality.SmbBindingTrace
 import app.aaps.plugins.aps.openAPSAIMI.recursive.MealChannelHint
 import app.aaps.plugins.aps.openAPSAIMI.release.HyperTrajectoryMpcFeedForward
+import app.aaps.plugins.aps.openAPSAIMI.safety.AutodriveNightLimit
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoDeliveryAuthority
+import app.aaps.plugins.aps.openAPSAIMI.safety.RiseReferenceCap
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -37,6 +42,13 @@ internal data class AutodriveV3BranchResult(
 
 /** Members the branch reads. Writes go through [AimiAutodriveTickWrites] at the assignment line. */
 internal class AutodriveV3TickState(
+    /**
+     * Read live: the night limits of this tick (MPC dose cap, hyper trajectory release off). Not the clock any more,
+     * see `AutodriveNightLimit`.
+     */
+    val nightLimit: () -> AutodriveNightLimit.Decision,
+    /** Bucketed glucose of the last 65 minutes, newest first; for [RiseSteepnessScale]. */
+    val recentBgSamples: () -> List<TimestampedBgSample>,
     val mealTime: Boolean,
     val bfastTime: Boolean,
     val lunchTime: Boolean,
@@ -214,7 +226,15 @@ internal fun runAutodriveV3MultiVariableBranch(
 
         val tdd24hForHtr = tdd24h.resolveTdd24hForExport()
             ?: (profile.max_daily_basal * 24.0).coerceAtLeast(1.0)
-        val isNightAutodrive = state.hourOfDay >= 23 || state.hourOfDay < 6
+        val nightLimit = state.nightLimit()
+        val isNightAutodrive = nightLimit.active
+        consoleLog.add(
+            "🌙 " + nightLimit.logLine(
+                bg = bg,
+                hourOfDay = state.hourOfDay,
+                releaseBg = preferences.get(DoubleKey.OApsAIMIAutodriveNightReleaseBg),
+            ),
+        )
         val phaseOutput = phase.refreshPhysiologicalPhase(
             rT = rT,
             combinedDelta = combinedDelta,
@@ -345,14 +365,28 @@ internal fun runAutodriveV3MultiVariableBranch(
         htrExport.markHtrRaFloorForExport(htrRaFloor, estimatedRaForMpc)
 
         val v3CommandSafe = adCommand != null && adCommand.isSafe
+        val undeclaredRise = !autodriveMealSignals && !state.fclTime && !state.anticipTime &&
+            !autodriveMealContext.declaredMealIntent
+        val riseScale = RiseSteepnessScale.evaluate(
+            mode = RiseSteepnessScale.Mode.fromKey(preferences.get(StringKey.OApsAIMIRiseScaleMode)),
+            undeclared = undeclaredRise,
+            bgMgdl = bg,
+            features = RiseReferenceCap.features(state.recentBgSamples()),
+            lowDelta = preferences.get(DoubleKey.OApsAIMIRiseScaleLowDelta),
+            highDelta = preferences.get(DoubleKey.OApsAIMIRiseScaleHighDelta),
+            minFactor = preferences.get(DoubleKey.OApsAIMIRiseScaleMinFactor),
+            rampStartBg = preferences.get(DoubleKey.OApsAIMIRiseScaleRampStart),
+            endBg = preferences.get(DoubleKey.OApsAIMIRiseScaleEndBg),
+        )
+        // The scale rides with the limits, so the SMB sites below read the same factor of this tick.
         val evidenceLimits = UndeclaredEvidenceCap.limits(
-            undeclared = !autodriveMealSignals && !state.fclTime && !state.anticipTime &&
-                !autodriveMealContext.declaredMealIntent,
+            undeclared = undeclaredRise,
             bgMgdl = bg,
             belief = state.mealAbsorptionBelief(),
             riseLevel = riseConfirmation?.level,
-        )
+        ).copy(smbScale = riseScale.appliedFactor)
         writes.setEvidenceLimits(evidenceLimits)
+        if (riseScale.applies) consoleLog.add("\uD83D\uDCC9 " + riseScale.logLine(bg))
         if (evidenceLimits.active) {
             consoleLog.add(
                 "🧪 UNDECLARED_EVIDENCE_CAP: belief=${aimiFmt2(state.mealAbsorptionBelief() ?: 0.0)} " +
@@ -412,7 +446,10 @@ internal fun runAutodriveV3MultiVariableBranch(
         // asked for nothing and the safety barrier was fully suspended, and that episode ended in
         // six lows. It also poisons the training corpus, because the learner then sees a dose the
         // model never asked for. See `docs/removed-dose-artifices.md`.
-        val v3SmbRaw = UndeclaredEvidenceCap.capSmb(v3SmbModel, evidenceLimits)
+        val v3SmbRaw = UndeclaredEvidenceCap.capSmb(
+            UndeclaredEvidenceCap.scaleSmb(v3SmbModel, evidenceLimits),
+            evidenceLimits,
+        )
         smbDraft = smbDraft.copy(
             originOwner = "AutodriveV3",
             modelOutputU = v3SmbModel,

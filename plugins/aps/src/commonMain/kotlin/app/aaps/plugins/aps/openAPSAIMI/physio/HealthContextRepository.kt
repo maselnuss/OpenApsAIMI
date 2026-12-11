@@ -1,5 +1,8 @@
 package app.aaps.plugins.aps.openAPSAIMI.physio
 
+import app.aaps.core.keys.StringNonKey
+import app.aaps.core.keys.StringKey
+import app.aaps.core.keys.DoubleKey
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 
 import app.aaps.core.data.model.HR
@@ -232,10 +235,19 @@ class HealthContextRepository @Inject constructor(
             else -> 60
         }
 
-        // Sleep Debt: minutes under the sleep need of [PhysioSleepNeed.HOURS] (5.5 h, the poor-sleep figure).
+        // Sleep Debt: minutes under the sleep need (setting, default [PhysioSleepNeed.HOURS]).
+        val sleepNeed = preferences.get(DoubleKey.OApsAIMISleepNeedHours)
+        val sleepNight = sleepData?.takeIf { it.hasValidData() }?.let {
+            SleepNightLog.resolve(
+                mode = SleepNightLog.Mode.fromKey(preferences.get(StringKey.OApsAIMISleepNightSource)),
+                measuredHours = it.durationHours,
+                detectorHours = SleepNightLog.detectorHours(preferences.get(StringNonKey.AimiSleepDetectorSpans), aimiWallClockMs()),
+                needHours = sleepNeed,
+            )
+        }
         val sleepDebt = when {
-            sleepData != null && sleepData.hasValidData() ->
-                PhysioSleepNeed.debtMinutes(sleepData.durationHours)
+            sleepNight != null ->
+                PhysioSleepNeed.debtMinutes(sleepNight.usedHours, sleepNeed)
             sleepWarmup -> lastSnapshot.sleepDebtMinutes
             else -> 0
         }
@@ -306,6 +318,7 @@ class HealthContextRepository @Inject constructor(
             hrvBaselineSamples = hrvBaseline.sampleCount,
             rhrResting = rhr,
             sleepDebtMinutes = sleepDebt,
+            sleepNightLog = sleepNight?.log ?: "",
             sleepEfficiency = sleepEfficiency,
             hcSleepSessionActive = hcSleepActive,
             asleepLiveConfidence = sleepLive.confidence,
