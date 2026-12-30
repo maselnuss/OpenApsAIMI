@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
@@ -133,31 +135,45 @@ internal fun GlassPill(
             if (leadingIcon != null) {
                 leadingIcon()
             }
+            // A pill without a value (the Tools pill) is one centred line. It used to draw the small label with an
+            // empty value line below it, so the label sat above the middle of a pill as tall as its neighbours.
+            // The minimum height is the label line plus the value line, so the pill keeps its neighbours' height.
+            val labelAndValueHeight = with(LocalDensity.current) { 24.sp.toDp() }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
-                modifier = Modifier
+                modifier = if (value.isEmpty()) Modifier.heightIn(min = labelAndValueHeight) else Modifier
             ) {
-                Text(
-                    text = label,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B),
-                    lineHeight = 11.sp
-                )
-                // The top pills have a fixed width beside the glucose ring. A long value
-                // ("1253 · 67 bpm", "Boucle Fermée") shrinks from 11 sp down to 8 sp before it is cut.
-                BasicText(
-                    text = value,
-                    style = TextStyle(
+                if (value.isEmpty()) {
+                    Text(
+                        text = label,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = valueColor ?: if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B),
                         lineHeight = 13.sp
-                    ),
-                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp, stepSize = 0.5.sp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                    )
+                } else {
+                    Text(
+                        text = label,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B),
+                        lineHeight = 11.sp
+                    )
+                    // The top pills have a fixed width beside the glucose ring. A long value
+                    // ("1253 · 67 bpm", "Boucle Fermée") shrinks from 11 sp down to 8 sp before it is cut.
+                    BasicText(
+                        text = value,
+                        style = TextStyle(
+                            fontWeight = FontWeight.Bold,
+                            color = valueColor ?: if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B),
+                            lineHeight = 13.sp
+                        ),
+                        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp, stepSize = 0.5.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

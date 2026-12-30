@@ -90,7 +90,7 @@ enum class StringNonKey(
     // checks it.
     GlassSelectedTools(
         key = "glass_selected_tools",
-        defaultValue = "ACTIONS,RAPID_ACTING,PROFILE,AUTOMATION,NSCLIENT,TIDEPOOL,XDRIP,MAINTENANCE,XDRIP_BG,SENSOR,ADVISOR,MEAL_ADVISOR,AIMI_CONTEXT,AUDITOR_REPORT",
+        defaultValue = "ACTIONS,RAPID_ACTING,PROFILE,AUTOMATION,NSCLIENT,TIDEPOOL,XDRIP,MAINTENANCE,XDRIP_BG,SENSOR,ADVISOR,MEAL_ADVISOR,AIMI_CONTEXT,AIMI_ML,AUDITOR_REPORT",
         exportable = false
     ),
     // The tab the Statistics screen opens on: the last one used (per-device UI state, not a user-facing preference)

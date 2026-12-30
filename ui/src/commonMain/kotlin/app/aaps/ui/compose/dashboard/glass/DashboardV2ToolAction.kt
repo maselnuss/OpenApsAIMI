@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
@@ -157,6 +158,13 @@ enum class DashboardV2ToolAction(
         DashboardV2ToolDestination.Navigate(aimiContextNavigationRequest()),
         UiStrings.dashboard_v2_tool_aimi_context,
     ),
+    // Same screen as Configuration > AIMI ML. `MlPlugin` is the plugin's simple class name, as the
+    // Configuration list passes it (`plugin::class.simpleName`).
+    AIMI_ML(
+        DashboardV2ToolSection.AIMI,
+        DashboardV2ToolDestination.Navigate(NavigationRequest.Plugin("MlPlugin")),
+        UiStrings.dashboard_v2_tool_aimi_ml,
+    ),
     AUDITOR_REPORT(
         DashboardV2ToolSection.AIMI,
         DashboardV2ToolDestination.Navigate(NavigationRequest.AuditorReport),
@@ -204,5 +212,6 @@ internal fun DashboardV2ToolAction.icon(): ImageVector =
         DashboardV2ToolAction.ADVISOR      -> Icons.Default.Settings
         DashboardV2ToolAction.MEAL_ADVISOR -> Icons.Default.Restaurant
         DashboardV2ToolAction.AIMI_CONTEXT -> Icons.Default.Favorite
+        DashboardV2ToolAction.AIMI_ML      -> Icons.Default.Psychology
         DashboardV2ToolAction.AUDITOR_REPORT -> Icons.Default.Assessment
     }

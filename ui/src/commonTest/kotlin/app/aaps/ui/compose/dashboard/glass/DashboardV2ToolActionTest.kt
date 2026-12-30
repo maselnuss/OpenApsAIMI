@@ -11,8 +11,8 @@ import kotlin.test.assertTrue
 class DashboardV2ToolActionTest {
 
     @Test
-    fun `catalog contains ten general and four AIMI actions in display order`() {
-        assertEquals(14, DashboardV2ToolAction.entries.size)
+    fun `catalog contains ten general and five AIMI actions in display order`() {
+        assertEquals(15, DashboardV2ToolAction.entries.size)
         assertEquals(
             listOf(
                 DashboardV2ToolAction.ACTIONS,
@@ -33,6 +33,7 @@ class DashboardV2ToolActionTest {
                 DashboardV2ToolAction.ADVISOR,
                 DashboardV2ToolAction.MEAL_ADVISOR,
                 DashboardV2ToolAction.AIMI_CONTEXT,
+                DashboardV2ToolAction.AIMI_ML,
                 DashboardV2ToolAction.AUDITOR_REPORT,
             ),
             DashboardV2ToolAction.aimi,
@@ -88,10 +89,18 @@ class DashboardV2ToolActionTest {
     @Test
     fun `AIMI actions are available only when the AIMI plugin is present`() {
         // Desktop has no OpenAPSAIMIPlugin: its AIMI tiles must be disabled, not dead.
-        DashboardV2ToolAction.aimi.forEach { action ->
+        // The AIMI ML tile opens MlPlugin, so it needs that plugin instead (own test below).
+        DashboardV2ToolAction.aimi.filter { it != DashboardV2ToolAction.AIMI_ML }.forEach { action ->
             assertFalse(action.isAvailable(setOf("NSClientV3Plugin")), action.name)
             assertTrue(action.isAvailable(setOf("OpenAPSAIMIPlugin")), action.name)
         }
+    }
+
+    @Test
+    fun `AIMI ML tile opens the ML plugin screen and needs that plugin`() {
+        assertEquals(navigate(NavigationRequest.Plugin("MlPlugin")), DashboardV2ToolAction.AIMI_ML.destination)
+        assertFalse(DashboardV2ToolAction.AIMI_ML.isAvailable(setOf("OpenAPSAIMIPlugin")))
+        assertTrue(DashboardV2ToolAction.AIMI_ML.isAvailable(setOf("MlPlugin")))
     }
 
     @Test

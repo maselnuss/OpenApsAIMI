@@ -133,6 +133,7 @@
     <string name="dashboard_v2_tool_advisor">Advisor</string>
     <string name="dashboard_v2_tool_meal_advisor">Meal Advisor</string>
     <string name="dashboard_v2_tool_aimi_context">AIMI Context</string>
+    <string name="dashboard_v2_tool_aimi_ml">AIMI ML</string>
     <string name="dashboard_v2_tool_auditor_report">Auditor report</string>
     <string name="cancel_action_with_details" comment="%1$s=the word Cancel, %2$s=the active item being cancelled (e.g. a running temp basal or extended bolus description). Example: 'Cancel 150% 30min'">%1$s %2$s</string>
     <string name="no_temp_basal_running">No temp basal running</string>

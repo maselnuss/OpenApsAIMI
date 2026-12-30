@@ -65,17 +65,26 @@ fun PluginPreferencesScreen(
         )
     }
 
-    // Back closes the inline sub-screen instead of leaving the preferences screen.
+    // True when the sub-screen was the target of the route itself (a deep link such as a Tools tile), not
+    // something opened from this preferences list. Its Back must then leave the route: closing it would only
+    // show the preferences list the user never asked for, and take a second Back to get out.
+    val openedDirectly = remember(plugin, initialComposeScreenKey) { composeScreen != null }
+    val leaveComposeScreen: () -> Unit = {
+        if (openedDirectly) onBackClick() else composeScreen = null
+    }
+
+    // Back closes the inline sub-screen instead of leaving the preferences screen, except when the sub-screen
+    // was opened directly (see above).
     // The sub-screen is a single level, so the handler carries no navigation info.
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = composeScreen != null,
-        onBackCompleted = { composeScreen = null }
+        onBackCompleted = { leaveComposeScreen() }
     )
 
     // If a compose sub-screen is active, render it instead of preferences
     composeScreen?.let { screen ->
-        screen.Content(onBack = { composeScreen = null })
+        screen.Content(onBack = leaveComposeScreen)
         return
     }
 
